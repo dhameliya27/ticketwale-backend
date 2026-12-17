@@ -29,6 +29,11 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    websiteOrganizationId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Organization",
+        select: false
+    },
     customer_id: {
         type: String
     },

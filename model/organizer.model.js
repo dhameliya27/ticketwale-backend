@@ -13,6 +13,10 @@ const OrganizerSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    initialEventName: {
+        type: String,
+        select: false
+    },
     description: {
         type: String
     },

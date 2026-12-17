@@ -10,6 +10,7 @@ const path = require("path");
 const app = express();
 const port = process.env.PORT || 8000;
 
+require("./src/v1/routes").mount(app);
 
 require("./utils/cron");
 // const { scheduleEventReminders } = require("./src/services/reminder-scheduler");

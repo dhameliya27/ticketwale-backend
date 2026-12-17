@@ -33,6 +33,10 @@ const authSchema = new mongoose.Schema({
     status: {
         type: String
     },
+    websiteManagedOrganizer: {
+        type: Boolean,
+        select: false
+    },
     created_by: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "auth"
