@@ -1,0 +1,50 @@
+const mongoose = require("mongoose");
+
+const OrganizerSchema = new mongoose.Schema({
+    orgId : {
+        type: String,
+        required: true
+    },
+    authId : {
+       type: mongoose.Schema.Types.ObjectId,
+        ref: "auth"
+    },
+    name : {
+        type: String,
+        required: true
+    },
+    description: {
+        type: String
+    },
+    website: {
+        type: String
+    },
+    logo : {
+        type: String
+    },
+    t_c : {
+        type: String
+    },
+    notes : {
+        type: String
+    },
+    contact_person : {
+        type: String
+    },
+    contact_phone : {
+        type: String
+    },
+    address : {
+        type: String
+    },
+    gstNumber : {
+        type: String
+    },
+    status: {
+        type: String,
+    }
+},{
+    timestamps: true
+});
+
+module.exports = mongoose.model("Organization" , OrganizerSchema);

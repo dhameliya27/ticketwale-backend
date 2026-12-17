@@ -1,0 +1,1432 @@
+{
+  "info": {
+    "_postman_id": "0046d1a6-7d24-4bc3-af48-4460dd057c5e",
+    "name": "Event Ticket",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "36190724",
+    "_collection_link": "https://go.postman.co/collection/36190724-0046d1a6-7d24-4bc3-af48-4460dd057c5e?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "Upload",
+      "item": [
+        {
+          "name": "Upload Files",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "uuid": "12b51cb0-b3b4-4992-ac30-7c564e0d14b6",
+                  "src": "/C:/Users/pc/Downloads/download.jpg"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{local}}/api/upload/file/events",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "upload",
+                "file",
+                "events"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Sub User",
+          "item": [
+            {
+              "name": "Sub User Create",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "jwt",
+                    "value": "{{token}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\r\n    \"name\": \"Dhaval\",\r\n    \"role\": \"sub_admin\",\r\n    \"email\": \"staffuser@ticketwale.live\",\r\n    \"password\": \"John@123\",\r\n    \"phone\": \"1234567811\"\r\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{live}}/api/auth/createSub",
+                  "host": [
+                    "{{live}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "createSub"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Sub User Get",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "jwt",
+                    "value": "{{token}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{local}}/api/auth/getAllSub?role[]=staff&role[]=admin",
+                  "host": [
+                    "{{local}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "getAllSub"
+                  ],
+                  "query": [
+                    {
+                      "key": "role[]",
+                      "value": "staff"
+                    },
+                    {
+                      "key": "role[]",
+                      "value": "admin"
+                    },
+                    {
+                      "key": "status[]",
+                      "value": null,
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Sub User Get By ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "jwt",
+                    "value": "{{token}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{local}}/api/auth/getById/6a5c5e67b1200fe0ceb8f66b",
+                  "host": [
+                    "{{local}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "getById",
+                    "6a5c5e67b1200fe0ceb8f66b"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Sub User Delete",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "jwt",
+                    "value": "{{token}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\r\n    \"password\": \"John@123\"\r\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{local}}/api/auth/deleteSub/6a5c6fe2a61b6615b6cc5ab0",
+                  "host": [
+                    "{{local}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "deleteSub",
+                    "6a5c6fe2a61b6615b6cc5ab0"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Auth Register",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"name\": \"Dhaval\",\r\n    \"role\": \"organizer\",\r\n    \"email\": \"test@ticketwale.live\",\r\n    \"password\": \"John@123\",\r\n    \"phone\": \"1234561890\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/auth/register",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auth Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const encryptedData = pm.response.json().data;\r",
+                  "const secretKey = \"HitZKRz_L8dOYkm\";\r",
+                  "\r",
+                  "const bytes = CryptoJS.AES.decrypt(encryptedData, secretKey);\r",
+                  "\r",
+                  "const decryptedText = bytes.toString(CryptoJS.enc.Utf8);\r",
+                  "\r",
+                  "try {\r",
+                  "    const json = JSON.parse(decryptedText);\r",
+                  "    const fullToken = json.token || \"\";\r",
+                  "\r",
+                  "    const parts = fullToken.split(\"!\");\r",
+                  "\r",
+                  "    if (parts.length === 2) {\r",
+                  "        pm.environment.set(\"token\", parts[0]);\r",
+                  "        pm.environment.set(\"rId\", parts[1]);\r",
+                  "    }\r",
+                  "    console.log(json);\r",
+                  "} catch(e) {\r",
+                  "    console.log(\"Not JSON:\", decryptedText);\r",
+                  "}\r",
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"email\": \"dhaval@ticketwale.live\",\r\n    \"password\": \"John@123\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/auth/login",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Auth Update",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"email\": \"dhaval@ticketwale.live\",\r\n    \"name\": \"Test User\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{live}}/api/auth/update",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "update"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Current Auth",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/auth/currentUser",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "currentUser"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Logout Auth",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{live}}/api/auth/logout",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Organization",
+      "item": [
+        {
+          "name": "Create Organizer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"name\": \"Ticket Wale\",\r\n  \"logo\": \"https://example.com/uploads/organizer-logo.png\",\r\n  \"t_c\": \"Payments are non-refundable after confirmation. All event schedules are subject to change.\",\r\n  \"notes\": \"Preferred organizer for corporate events and exhibitions.\",\r\n  \"contact_person\": \"Rahul Sharma\",\r\n  \"contact_phone\": \"9876543210\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/organizer/create",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "organizer",
+                "create"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Organizer",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"name\": \"ABC Event Organizers\",\r\n  \"logo\": \"https://images.unsplash.com/photo-1784230803560-3ea01a616c51?q=80&w=687&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D\",\r\n  \"t_c\": \"Payments are non-refundable after confirmation. All event schedules are subject to change.\",\r\n  \"notes\": \"Preferred organizer for corporate events and exhibitions.\",\r\n  \"contact_person\": \"Rahul Sharma\",\r\n  \"contact_phone\": \"9876543210\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/organizer/update/6a5c8335e983d43efb4512b1",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "organizer",
+                "update",
+                "6a5c8335e983d43efb4512b1"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get By Id Organizer",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/organizer/getOne",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "organizer",
+                "getOne"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Events",
+      "item": [
+        {
+          "name": "Create Events",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"organizer\": \"6a67a13d91d18dda54e390a1\",\r\n  \"name\": \"Dakla Festivals 2028\",\r\n  \"description\": \"One of the biggest music festivals in the city.\",\r\n  \"category\": \"Music\",\r\n  \"main_image\": \"https://example.com/event.jpg\",\r\n  \"g_images\": [\r\n    \"https://example.com/img1.jpg\",\r\n    \"https://example.com/img2.jpg\"\r\n  ],\r\n  \"venue_name\": \"City Ground\",\r\n  \"address\": \"123 Main Road\",\r\n  \"city\": \"Ahmedabad\",\r\n  \"state\": \"Gujarat\",\r\n  \"location_link\": \"https://maps.google.com/?q=23.0225,72.5714\",\r\n  \"start_date\": \"2026-10-10T10:00:00.000Z\",\r\n  \"end_date\": \"2026-10-12T22:00:00.000Z\",\r\n  \"booking_start\": \"2026-08-01T00:00:00.000Z\",\r\n  \"booking_end\": \"2026-10-09T23:59:59.000Z\",\r\n//   \"total_capacity\": 500,\r\n//   \"total_sold\": 0,\r\n  \"status\": \"published\",\r\n  \"t_c\": \"Tickets are non-refundable.\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/create",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "create"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get By ID Events",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"organizer\": \"6a5c8335e983d43efb4512b1\",\r\n  \"name\": \"Music Festival 2026 12\",\r\n  \"description\": \"One of the biggest music festivals in the city.\",\r\n  \"category\": \"Music\",\r\n  \"main_image\": \"https://example.com/event.jpg\",\r\n  \"g_images\": [\r\n    \"https://example.com/img1.jpg\",\r\n    \"https://example.com/img2.jpg\"\r\n  ],\r\n  \"venue_name\": \"City Ground\",\r\n  \"address\": \"123 Main Road\",\r\n  \"city\": \"Ahmedabad\",\r\n  \"state\": \"Gujarat\",\r\n  \"location_link\": \"https://maps.google.com/?q=23.0225,72.5714\",\r\n  \"start_date\": \"2026-10-10T10:00:00.000Z\",\r\n  \"end_date\": \"2026-10-12T22:00:00.000Z\",\r\n  \"booking_start\": \"2026-08-01T00:00:00.000Z\",\r\n  \"booking_end\": \"2026-10-09T23:59:59.000Z\",\r\n  \"total_capacity\": 500,\r\n  \"total_sold\": 0,\r\n  \"status\": \"published\",\r\n  \"t_c\": \"Tickets are non-refundable.\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/getOne/6a5cefa9fe75b441351dc44a",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "getOne",
+                "6a5cefa9fe75b441351dc44a"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update By ID Events",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"name\": \"Music Festival 2026\",\r\n  \"description\": \"One of the biggest music festivals in the city.\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/update/6a5cefa9fe75b441351dc44a",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "update",
+                "6a5cefa9fe75b441351dc44a"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete By ID Events",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"password\": \"John@123\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/delete/6a5cf38c879832f3d3c5723f",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "delete",
+                "6a5cf38c879832f3d3c5723f"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get By Org Events",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/getAll?page=1&limit=10",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "getAll"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Zone",
+      "item": [
+        {
+          "name": "Create Zone",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"eventId\": \"6a6ad163c3ba5cf1bb8e4d7b\",\r\n    \"zoneName\": \"Silver Zone\",\r\n    \"main_image\": \"https://example.com/images/vip.jpg\", \r\n    \"g_images\": [\r\n        \"https://example.com/images/vip1.jpg\",\r\n        \"https://example.com/images/vip2.jpg\"\r\n    ],\r\n    \"description\": \"Premium seating with complimentary refreshments.\",\r\n    \"price\": 2500,\r\n    \"totalCapacity\": 200,\r\n    \"status\": \"active\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{live}}/api/zone/create",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "zone",
+                "create"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Zone",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"zoneName\": \"VIP Zone\",\r\n    \"totalCapacity\": 300\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/zone/update/6a60efb92b194697c6d42198",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "zone",
+                "update",
+                "6a60efb92b194697c6d42198"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get By ID Zone",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"zoneName\": \"VIP Zone\",\r\n    \"totalCapacity\": 300\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/zone/getOne/6a60efb92b194697c6d42198",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "zone",
+                "getOne",
+                "6a60efb92b194697c6d42198"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Event Wise Zone",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"zoneName\": \"VIP Zone\",\r\n    \"totalCapacity\": 300\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/zone/getAll/6a62375ba4895a8e5245f8db?page=1&limit=10",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "zone",
+                "getAll",
+                "6a62375ba4895a8e5245f8db"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete By Id Zone",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"password\": \"John@123\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/zone/delete/6a60f99b3a0a6f234801b1e5",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "zone",
+                "delete",
+                "6a60f99b3a0a6f234801b1e5"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "User",
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const encryptedData = pm.response.json().data;\r",
+                  "const secretKey = \"HitZKRz_L8dOYkm\";\r",
+                  "\r",
+                  "const bytes = CryptoJS.AES.decrypt(encryptedData, secretKey);\r",
+                  "\r",
+                  "const decryptedText = bytes.toString(CryptoJS.enc.Utf8);\r",
+                  "\r",
+                  "try {\r",
+                  "    const json = JSON.parse(decryptedText);\r",
+                  "    const fullToken = json.token || \"\";\r",
+                  "\r",
+                  "    const parts = fullToken.split(\"!\");\r",
+                  "\r",
+                  "    if (parts.length === 2) {\r",
+                  "        pm.environment.set(\"tokenUser\", parts[0]);\r",
+                  "        pm.environment.set(\"rId\", parts[1]);\r",
+                  "    }\r",
+                  "    console.log(json);\r",
+                  "} catch(e) {\r",
+                  "    console.log(\"Not JSON:\", decryptedText);\r",
+                  "}\r",
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"phone\": \"1234567890\",\r\n    \"otp\": \"000000\",\r\n    \"name\": \"Test D\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/user/login",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get User",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const encryptId = pm.environment.get(\"rId\");\r",
+                  "const secretKey = \"HitZKRz_L8dOYkm\";\r",
+                  "const requestId = CryptoJS.AES.encrypt(encryptId, secretKey).toString();\r",
+                  "\r",
+                  "pm.environment.set(\"requestId\", requestId);\r",
+                  "\r",
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  ""
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{requestId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{live}}/api/user/currentUser",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "currentUser"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{requestId}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"name\": \"Dhaval\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{live}}/api/user/updateUser",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "updateUser"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Logout User",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{requestId}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{live}}/api/user/logout",
+              "host": [
+                "{{live}}"
+              ],
+              "path": [
+                "api",
+                "user",
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Public",
+      "item": [
+        {
+          "name": "Public Events",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"organizer\": \"6a5c8335e983d43efb4512b1\",\r\n  \"name\": \"Music Festival 2026 12\",\r\n  \"description\": \"One of the biggest music festivals in the city.\",\r\n  \"category\": \"Music\",\r\n  \"main_image\": \"https://example.com/event.jpg\",\r\n  \"g_images\": [\r\n    \"https://example.com/img1.jpg\",\r\n    \"https://example.com/img2.jpg\"\r\n  ],\r\n  \"venue_name\": \"City Ground\",\r\n  \"address\": \"123 Main Road\",\r\n  \"city\": \"Ahmedabad\",\r\n  \"state\": \"Gujarat\",\r\n  \"location_link\": \"https://maps.google.com/?q=23.0225,72.5714\",\r\n  \"start_date\": \"2026-10-10T10:00:00.000Z\",\r\n  \"end_date\": \"2026-10-12T22:00:00.000Z\",\r\n  \"booking_start\": \"2026-08-01T00:00:00.000Z\",\r\n  \"booking_end\": \"2026-10-09T23:59:59.000Z\",\r\n  \"total_capacity\": 500,\r\n  \"total_sold\": 0,\r\n  \"status\": \"published\",\r\n  \"t_c\": \"Tickets are non-refundable.\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/publicEvent?page=1&limit=10",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "publicEvent"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Public Events By Id",
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"organizer\": \"6a5c8335e983d43efb4512b1\",\r\n  \"name\": \"Music Festival 2026 12\",\r\n  \"description\": \"One of the biggest music festivals in the city.\",\r\n  \"category\": \"Music\",\r\n  \"main_image\": \"https://example.com/event.jpg\",\r\n  \"g_images\": [\r\n    \"https://example.com/img1.jpg\",\r\n    \"https://example.com/img2.jpg\"\r\n  ],\r\n  \"venue_name\": \"City Ground\",\r\n  \"address\": \"123 Main Road\",\r\n  \"city\": \"Ahmedabad\",\r\n  \"state\": \"Gujarat\",\r\n  \"location_link\": \"https://maps.google.com/?q=23.0225,72.5714\",\r\n  \"start_date\": \"2026-10-10T10:00:00.000Z\",\r\n  \"end_date\": \"2026-10-12T22:00:00.000Z\",\r\n  \"booking_start\": \"2026-08-01T00:00:00.000Z\",\r\n  \"booking_end\": \"2026-10-09T23:59:59.000Z\",\r\n  \"total_capacity\": 500,\r\n  \"total_sold\": 0,\r\n  \"status\": \"published\",\r\n  \"t_c\": \"Tickets are non-refundable.\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/event/publicEventById/6a60e6cc173ff70e2426dcd4",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "event",
+                "publicEventById",
+                "6a60e6cc173ff70e2426dcd4"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "item": [
+        {
+          "name": "Payment Create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{tokenUser}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"eventId\": \"6a6ad163c3ba5cf1bb8e4d7b\",\r\n    \"zoneId\": \"6a6c670f2c4830ea4ab7797c\",\r\n    \"quantity\": 1,\r\n    \"bookingSource\": \"user\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/payment/create",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "payment",
+                "create"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Ticket Scanning",
+      "item": [
+        {
+          "name": "Generate Ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{tokenUser}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"bookingId\": \"<paste_booking_id_here>\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/ticket/generate",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "ticket",
+                "generate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"qrPayload\": \"<paste_qr_payload_here>\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/ticket/verify",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "ticket",
+                "verify"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Scan Ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{tokenUser}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n    \"qrPayload\": \"<paste_qr_payload_here>\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{local}}/api/ticket/scan",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "ticket",
+                "scan"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Ticket Details by Code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{tokenUser}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{local}}/api/ticket/BK123456",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "ticket",
+                "BK123456"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Ticket Details by Booking ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "jwt",
+                "value": "{{tokenUser}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{local}}/api/ticket/booking/<paste_booking_id_here>",
+              "host": [
+                "{{local}}"
+              ],
+              "path": [
+                "api",
+                "ticket",
+                "booking",
+                "<paste_booking_id_here>"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "New Request",
+      "request": {
+        "method": "GET",
+        "header": []
+      },
+      "response": []
+    }
+  ]
+}
