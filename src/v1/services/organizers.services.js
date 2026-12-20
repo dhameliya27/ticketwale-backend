@@ -1,3 +1,4 @@
+const { randomBytes } = require("node:crypto");
 const { Types } = require("mongoose");
 const Organization = require("../../../model/organizer.model");
 const Auth = require("../../../model/auth.model");
@@ -21,49 +22,125 @@ const {
 const duplicateOrganizer = () =>
   failure(409, "An account already uses this email or mobile number.");
 
+const organizerReservation = {
+  websiteManagedOrganizer: true,
+  role: { $exists: false },
+  is_status: false,
+  org_id: null,
+  organization_id: { $type: "objectId" },
+};
+const standaloneWriteConcern = { w: 1, j: true };
+
+async function finishOrganizerReservation(owner, body, session) {
+  const link = { _id: owner.organization_id, authId: owner._id };
+  const now = new Date();
+  const organization = await Organization.findOneAndUpdate(
+    link,
+    {
+      $setOnInsert: {
+        orgId: await uniqueNumber("org"),
+        name: owner.name,
+        initialEventName: body.eventName,
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    {
+      new: true,
+      upsert: true,
+      runValidators: true,
+      timestamps: false,
+      ...(session ? { session } : { writeConcern: standaloneWriteConcern }),
+    },
+  )
+    .select("+initialEventName")
+    .maxTimeMS(queryTimeout);
+  if (organization.name !== owner.name || organization.initialEventName !== body.eventName)
+    return undefined;
+
+  // Keep the reservation protected if another request finished it during bcrypt.
+  owner.$where = {
+    ...organizerReservation,
+    organization_id: organization._id,
+    name: owner.name,
+    email: owner.email,
+    phone: owner.phone,
+    status: owner.status,
+    password: owner.password,
+  };
+  owner.role = LEGACY_AUTH_ROLES.ORGANIZER;
+  owner.is_status = true;
+  owner.password = body.password;
+  await owner.save(session ? { session } : standaloneWriteConcern);
+  return organizerInfo(organization, owner);
+}
+
+async function saveOrganizer(body, session) {
+  const { name, email, phone, password, eventName, status } = body;
+  const reserved = await Auth.findOne({
+    ...organizerReservation,
+    name,
+    email,
+    phone,
+    status,
+  })
+    .session(session ?? null)
+    .maxTimeMS(queryTimeout);
+  if (await findDuplicateIdentity(Auth, body, session, reserved?._id))
+    return undefined;
+  if (reserved) return finishOrganizerReservation(reserved, body, session);
+
+  const owner = new Auth({
+    authId: await uniqueNumber("auth"),
+    organization_id: new Types.ObjectId(),
+    role: session ? LEGACY_AUTH_ROLES.ORGANIZER : undefined,
+    name,
+    email,
+    phone,
+    // The legacy login checks passwords even on inactive accounts.
+    password: session ? password : randomBytes(32).toString("base64url"),
+    status,
+    is_status: Boolean(session),
+    websiteManagedOrganizer: true,
+  });
+  if (!session) {
+    await owner.save(standaloneWriteConcern);
+    return finishOrganizerReservation(owner, body);
+  }
+  const organization = new Organization({
+    _id: owner.organization_id,
+    orgId: await uniqueNumber("org"),
+    name,
+    authId: owner._id,
+    initialEventName: eventName,
+  });
+  await organization.save({ session });
+  await owner.save({ session });
+  return organizerInfo(organization, owner);
+}
+
 exports.createOrganizer = async (body) => {
   try {
+    const topology = await Auth.db.db.admin().command({ hello: 1 });
+    const supportsTransactions = topology.setName || topology.msg === "isdbgrid";
+    if (!supportsTransactions && topology.isWritablePrimary !== true)
+      return failure(503, "Organizer creation requires a writable database.");
+
     await ensureIdentityIndexes(Auth, { websiteManagedOrganizer: true });
     let created;
-    await Auth.db.transaction(async (session) => {
-      if (await findDuplicateIdentity(Auth, body, session)) {
-        created = undefined;
-        return;
-      }
-
-      const { name, email, phone, password, eventName, status } = body;
-      const owner = new Auth({
-        authId: await uniqueNumber("auth"),
-        role: LEGACY_AUTH_ROLES.ORGANIZER,
-        name,
-        email,
-        phone,
-        password,
-        status,
-        websiteManagedOrganizer: true,
+    if (supportsTransactions) {
+      await Auth.db.transaction(async (session) => {
+        created = await saveOrganizer(body, session);
       });
-      const organization = new Organization({
-        orgId: await uniqueNumber("org"),
-        name,
-        authId: owner._id,
-        initialEventName: eventName,
-      });
-      owner.organization_id = organization._id;
-
-      await organization.save({ session });
-      await owner.save({ session });
-      created = organizerInfo(organization, owner);
-    });
+    } else {
+      created = await saveOrganizer(body);
+    }
     return created
       ? success(201, "Organizer created.", created)
       : duplicateOrganizer();
   } catch (error) {
-    if (error.code === 11000) return duplicateOrganizer();
-    if (error.code === 20)
-      return failure(
-        503,
-        "Organizer creation requires a MongoDB deployment that supports transactions.",
-      );
+    if (error.code === 11000 || error.name === "DocumentNotFoundError")
+      return duplicateOrganizer();
     return storageFailure("createOrganizer");
   }
 };

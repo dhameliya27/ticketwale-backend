@@ -135,7 +135,7 @@ function searchFilter(q, fields) {
   };
 }
 
-async function listPage(Model, stages, projection, { page, pageSize }, toItem) {
+async function listPage(Model, stages, projection, { page, pageSize }, toItem, breakdown) {
   const [result] = await Model.aggregate([
     ...stages,
     { $sort: { _id: -1 } },
@@ -147,6 +147,7 @@ async function listPage(Model, stages, projection, { page, pageSize }, toItem) {
           { $project: projection },
         ],
         count: [{ $count: "total" }],
+        ...(breakdown ? { breakdown: [{ $group: { _id: breakdown, total: { $sum: 1 } } }] } : {}),
       },
     },
   ]).option({ maxTimeMS: queryTimeout });
@@ -155,6 +156,7 @@ async function listPage(Model, stages, projection, { page, pageSize }, toItem) {
     page,
     pageSize,
     total: result.count[0]?.total ?? 0,
+    ...(breakdown ? { breakdown: result.breakdown } : {}),
   };
 }
 

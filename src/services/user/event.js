@@ -15,6 +15,7 @@ const eventService = {
         // Today and future
         {
           $match: {
+            ...Event.publicVisibility(),
             start_date: {
               $gte: startOfToday
             }
@@ -220,7 +221,7 @@ const eventService = {
 
       const events = await Event.aggregate([
         {
-          $match: filter
+          $match: { $and: [filter, Event.publicVisibility()] }
         },
 
         // Get lowest zone price
@@ -390,7 +391,8 @@ const eventService = {
       const event = await Event.aggregate([
         {
           $match: {
-            _id: new mongoose.Types.ObjectId(params.id)
+            _id: new mongoose.Types.ObjectId(params.id),
+            ...Event.publicVisibility()
           }
         },
 
@@ -421,7 +423,7 @@ const eventService = {
         }
       ]);
 
-      if (!event) {
+      if (!event.length) {
         return {
           success: false,
           status: 404,

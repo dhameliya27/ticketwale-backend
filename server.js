@@ -20,7 +20,7 @@ app.use(express.urlencoded({extended: false}));
 app.use(cookiesParser());
 app.use(express.json());
 app.use(cors());
-app.use("/api/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/api/uploads", express.static(path.resolve("uploads")));
 
 
 app.get("/health", (req, res) => {

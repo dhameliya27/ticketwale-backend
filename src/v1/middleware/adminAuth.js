@@ -1,26 +1,18 @@
-const mongoose = require("mongoose");
-const { isConfiguredDatabase } = require("../config");
-
 const interval = 10 * 60 * 1000;
 const maxThrottleEntries = 4096;
 const attempts = new Map();
 
 exports.requestGuard = (config) => (req, res, next) => {
     res.set("Cache-Control", "no-store");
-    if (!config) {
-        return res.status(503).json({ message: "Website authentication requires a valid development environment and admin origin." });
-    }
-
     const origin = req.get("Origin");
-    const crossSite = req.get("Sec-Fetch-Site") === "cross-site";
+    const fetchSite = req.get("Sec-Fetch-Site");
     const mutation = !["GET", "HEAD"].includes(req.method);
-
-    if (crossSite || ((mutation || origin) && origin !== config.origin)) {
-        return res.status(403).json({ message: "The request origin is not allowed. Check TICKETWALE_ADMIN_ORIGIN." });
-    }
-
-    if (!isConfiguredDatabase(mongoose.connection, config)) {
-        return res.status(503).json({ message: "Authentication is temporarily unavailable." });
+    const requestOrigin = req.protocol + "://" + req.get("Host");
+    const allowedOrigin = config.origin
+        ? origin === config.origin
+        : origin === requestOrigin || fetchSite === "same-origin";
+    if (fetchSite === "cross-site" || ((mutation || origin) && (!origin || !allowedOrigin))) {
+        return res.status(403).json({ message: "The request origin is not allowed." });
     }
 
     req.superAdminIds = config.superAdminIds;

@@ -21,6 +21,10 @@ function databaseError(operation) {
     return failure(...errorMessage.DATABASE);
 }
 
+function databaseUnavailable() {
+    return failure(503, "Authentication is temporarily unavailable.");
+}
+
 function organizationInfo(organization) {
     return { id: String(organization._id), name: organization.name };
 }
@@ -61,6 +65,9 @@ exports.login = async (body, previousToken, superAdminIds) => {
     let obj = {};
 
     try {
+        if (Auth.db.readyState !== 1) {
+            return databaseUnavailable();
+        }
         const candidates = await Auth.find({ email: body.email })
             .collation({ locale: "en", strength: 2 })
             .select(projection).limit(2).maxTimeMS(queryTimeout).lean();
@@ -78,7 +85,9 @@ exports.login = async (body, previousToken, superAdminIds) => {
             return failure(errorMessage.UNAUTHORIZED[0], errorMessage.LOGIN_ISSUE[1]);
         }
 
-        const session = sessions.create(String(account._id), accountStamp(account), previousToken);
+        const session = sessions.create(String(account._id), accountStamp(account), previousToken, {
+            rememberMe: body.rememberMe === true,
+        });
         if (!session) {
             return failure(503, "Authentication is temporarily unavailable.");
         }
@@ -97,6 +106,9 @@ exports.getCurrentUser = async (token, superAdminIds) => {
         const session = sessions.read(token);
         if (!session) {
             return failure(...errorMessage.UNAUTHORIZED);
+        }
+        if (Auth.db.readyState !== 1) {
+            return databaseUnavailable();
         }
 
         const account = await Auth.findById(session.principalId)

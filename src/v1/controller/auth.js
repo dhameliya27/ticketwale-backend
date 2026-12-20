@@ -43,7 +43,7 @@ exports.login = async (req, res) => {
     const { session, ...body } = result;
     res.cookie(cookieName, session.token, {
       ...cookieOptions,
-      maxAge: session.maxAge,
+      ...(session.maxAge !== undefined && { maxAge: session.maxAge }),
     });
     res.clearCookie(cookieName, previousCookieOptions);
     return handleResponse(res, body);

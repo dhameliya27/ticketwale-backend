@@ -220,6 +220,7 @@ const eventService = {
 
 
       const events = await Event.aggregate([
+        { $match: Event.publicVisibility() },
         {
           $lookup: {
             from: "zones", // MongoDB collection name
@@ -312,18 +313,13 @@ const eventService = {
     try {
 
       const [event, zones] = await Promise.all([
-        Event.findById(params.id)
+        Event.findOne({ _id: params.id, ...Event.publicVisibility() })
           .populate("organizer", "name contact_phone"),
         Zone.find(
           { eventId: params.id },
           "zoneName slug main_image g_images description price status"
         )
       ]);
-
-      const result = {
-        ...event.toObject(),
-        zones
-      };
 
       if (!event) {
         return {
@@ -332,6 +328,11 @@ const eventService = {
           message: "Event not found",
         };
       }
+
+      const result = {
+        ...event.toObject(),
+        zones
+      };
 
       return {
         success: true,

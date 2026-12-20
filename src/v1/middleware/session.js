@@ -2,6 +2,7 @@ const { createHash, randomBytes } = require("node:crypto");
 
 const absoluteLifetime = 8 * 60 * 60 * 1000;
 const idleLifetime = 30 * 60 * 1000;
+const rememberMeLifetime = 7 * 24 * 60 * 60 * 1000;
 const maxSessions = 2048;
 const sessions = new Map();
 
@@ -35,7 +36,9 @@ exports.read = (token, now = Date.now()) => {
     return session;
 };
 
-exports.create = (principalId, stamp, previousToken, now = Date.now()) => {
+exports.create = (
+    principalId, stamp, previousToken, { rememberMe = false, now = Date.now() } = {},
+) => {
     for (const [key, item] of sessions) {
         if (item.expiresAt <= now || item.idleExpiresAt <= now) {
             sessions.delete(key);
@@ -49,14 +52,16 @@ exports.create = (principalId, stamp, previousToken, now = Date.now()) => {
 
     sessions.delete(previousKey);
     const token = randomBytes(32).toString("base64url");
+    const expiresAt = now + (rememberMe ? rememberMeLifetime : absoluteLifetime);
     sessions.set(digest(token), {
         principalId,
         stamp,
-        expiresAt: now + absoluteLifetime,
-        idleExpiresAt: now + idleLifetime,
+        rememberMe,
+        expiresAt,
+        idleExpiresAt: rememberMe ? expiresAt : now + idleLifetime,
     });
 
-    return { token, maxAge: absoluteLifetime };
+    return { token, maxAge: rememberMe ? rememberMeLifetime : undefined };
 };
 
 exports.touch = (token, session, now = Date.now()) => {
@@ -64,7 +69,9 @@ exports.touch = (token, session, now = Date.now()) => {
         return false;
     }
 
-    session.idleExpiresAt = Math.min(now + idleLifetime, session.expiresAt);
+    if (!session.rememberMe) {
+        session.idleExpiresAt = Math.min(now + idleLifetime, session.expiresAt);
+    }
     return true;
 };
 

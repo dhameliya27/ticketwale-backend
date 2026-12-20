@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { EVENT_STATUS, REFUND_POLICY } = require("../src/v1/constants/events");
 
 const eventSchema = new mongoose.Schema(
   {
@@ -31,6 +32,14 @@ const eventSchema = new mongoose.Schema(
 
     category: {
       type: String,
+    },
+    event_category_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "EventCategory",
+    },
+    refund_policy: {
+      type: String,
+      enum: Object.values(REFUND_POLICY),
     },
 
     main_image: String,
@@ -99,7 +108,7 @@ const eventSchema = new mongoose.Schema(
     status: {
       type: String,
     },
-    pincode: {type: String, required: true},
+    pincode: { type: String, required() { return !this.event_category_id; } },
     t_c: String,
     lat: String,
     long: String,
@@ -124,5 +133,9 @@ const eventSchema = new mongoose.Schema(
 );
 
 eventSchema.index({ organizer: 1, status: 1 });
+
+eventSchema.statics.publicVisibility = function () {
+    return { $or: [{ event_category_id: null }, { status: EVENT_STATUS.PUBLISHED }] };
+};
 
 module.exports = mongoose.model("event", eventSchema);

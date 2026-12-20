@@ -1,5 +1,5 @@
 const authService = require("../services/auth.services");
-const { cookieName, cookieOptions } = require("./session");
+const { cookieName, cookieOptions, read } = require("./session");
 const { DATABASE } = require("../../../common/errorMessage");
 
 exports.requireWebsiteRole = (...roles) => async (req, res, next) => {
@@ -16,6 +16,7 @@ exports.requireWebsiteRole = (...roles) => async (req, res, next) => {
         }
 
         req.websiteUser = current.data;
+        req.websitePrincipalId = read(req.cookies[cookieName])?.principalId;
         return next();
     } catch {
         return res.status(DATABASE[0]).json({ message: DATABASE[1] });
