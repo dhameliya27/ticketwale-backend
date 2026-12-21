@@ -35,6 +35,10 @@ const OrganizerSchema = new mongoose.Schema({
     contact_person : {
         type: String
     },
+    contact_email : {
+        type: String,
+        select: false
+    },
     contact_phone : {
         type: String
     },

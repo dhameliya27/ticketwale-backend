@@ -1,4 +1,5 @@
 const { Types } = require("mongoose");
+const { withOrganizerWrite } = require("../utils/organizerOperations");
 const Event = require("../../../model/event.model");
 const Organization = require("../../../model/organizer.model");
 const Category = require("../models/eventCategory");
@@ -282,12 +283,14 @@ exports.createEvent = async (body, files, user, principalId) => {
       return failure(403, "Organization access denied.");
     const organizationId = own ?? body.organizationId;
     if (!organizationId) return failure(400, "Select an organization.");
-    const organization = await Organization.findById(organizationId)
-      .select("name")
-      .maxTimeMS(queryTimeout)
-      .lean();
-    if (!organization) return failure(400, "Select an available organization.");
-    return await persistEvent(body, files, organization, principalId);
+    return await withOrganizerWrite(organizationId, async () => {
+      const organization = await Organization.findById(organizationId)
+        .select("name")
+        .maxTimeMS(queryTimeout)
+        .lean();
+      if (!organization) return failure(400, "Select an available organization.");
+      return await persistEvent(body, files, organization, principalId);
+    });
   } catch (error) {
     return error instanceof EventImageError
       ? failure(400, error.message)
@@ -297,17 +300,21 @@ exports.createEvent = async (body, files, user, principalId) => {
 
 exports.updateEvent = async (id, body, files, user, principalId) => {
   try {
-    const previous = await findEvent(id, organizerScope(user));
-    if (!previous) return notFound();
-    if (
-      body.organizationId &&
-      body.organizationId !== String(previous.organizer)
-    )
-      return failure(403, "An event cannot be moved to another organization.");
-    const organization = previous.organizationRow[0];
-    if (!organization)
-      return failure(400, "The event organization is unavailable.");
-    return await persistEvent(body, files, organization, principalId, previous);
+    const first = await findEvent(id, organizerScope(user));
+    if (!first) return notFound();
+    return await withOrganizerWrite(first.organizer, async () => {
+      const previous = await findEvent(id, String(first.organizer));
+      if (!previous) return notFound();
+      if (
+        body.organizationId &&
+        body.organizationId !== String(previous.organizer)
+      )
+        return failure(403, "An event cannot be moved to another organization.");
+      const organization = previous.organizationRow[0];
+      if (!organization)
+        return failure(400, "The event organization is unavailable.");
+      return await persistEvent(body, files, organization, principalId, previous);
+    });
   } catch (error) {
     return error instanceof EventImageError
       ? failure(400, error.message)

@@ -296,6 +296,7 @@ const userService = {
                 {
                     $unset: [
                         "organization_id",
+                        "organization.contact_email",
                         "password",
                         "tokens",
                         "fcmToken",

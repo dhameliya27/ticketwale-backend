@@ -3,6 +3,7 @@ const User = require("../../../model/user.model");
 const Organization = require("../../../model/organizer.model");
 const { uniqueNumber } = require("../../../common/commonFunction");
 const { WEBSITE_ROLES } = require("../constants/roles");
+const { withOrganizerWrite } = require("../utils/organizerOperations");
 const {
   failure,
   success,
@@ -41,24 +42,26 @@ exports.createUser = async (body, actor) => {
       return failure(403, "Organization access denied.");
     if (!scope) return failure(400, "Select an organization.");
 
-    const organization = await findOrganizer(scope);
-    if (!organization) return failure(404, "Organizer not found.");
-    await ensureIdentityIndexes(User, {
-      websiteOrganizationId: { $exists: true },
-    });
-    if (await findDuplicateIdentity(User, body)) return duplicateUser();
+    return await withOrganizerWrite(scope, async () => {
+      const organization = await findOrganizer(scope);
+      if (!organization) return failure(404, "Organizer not found.");
+      await ensureIdentityIndexes(User, {
+        websiteOrganizationId: { $exists: true },
+      });
+      if (await findDuplicateIdentity(User, body)) return duplicateUser();
 
-    const { name, email, phone, password } = body;
-    const user = await User.create({
-      userId: await uniqueNumber("user"),
-      name,
-      email,
-      phone,
-      password,
-      role: WEBSITE_ROLES.USER,
-      websiteOrganizationId: organization._id,
+      const { name, email, phone, password } = body;
+      const user = await User.create({
+        userId: await uniqueNumber("user"),
+        name,
+        email,
+        phone,
+        password,
+        role: WEBSITE_ROLES.USER,
+        websiteOrganizationId: organization._id,
+      });
+      return success(201, "User created.", userInfo(user, organization));
     });
-    return success(201, "User created.", userInfo(user, organization));
   } catch (error) {
     if (error.code === 11000) return duplicateUser();
     return storageFailure("createUser");

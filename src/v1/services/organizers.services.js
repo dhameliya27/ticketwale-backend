@@ -6,6 +6,9 @@ const { uniqueNumber } = require("../../../common/commonFunction");
 const { LEGACY_AUTH_ROLES, WEBSITE_ROLES } = require("../constants/roles");
 const { ORGANIZER_STATUS } = require("../constants/organizerStatus");
 const { revokePrincipal } = require("../middleware/session");
+const assets = require("../utils/organizerAssets");
+const { EventImageError } = require("../utils/eventImages");
+const { operations, writeConcern, withOrganizerWrite } = require("../utils/organizerOperations");
 const {
   failure,
   success,
@@ -20,7 +23,7 @@ const {
 } = require("../utils/management");
 
 const duplicateOrganizer = () =>
-  failure(409, "An account already uses this email or mobile number.");
+  failure(409, "An account already uses this contact email or phone.");
 
 const organizerReservation = {
   websiteManagedOrganizer: true,
@@ -30,8 +33,46 @@ const organizerReservation = {
   organization_id: { $type: "objectId" },
 };
 const standaloneWriteConcern = { w: 1, j: true };
+const profileKeys = ["logo", "t_c", "notes", "contact_person", "contact_email", "contact_phone"];
+const contactEmailIndexes = new WeakMap();
 
-async function finishOrganizerReservation(owner, body, session) {
+function ensureOrganizerContactEmails() {
+  const db = Organization.db.db;
+  if (!contactEmailIndexes.has(db)) {
+    const index = Organization.collection.createIndex({ contact_email: 1 }, {
+      name: "v1_organizer_contact_email",
+      unique: true,
+      collation: { locale: "en", strength: 2 },
+      partialFilterExpression: { contact_email: { $type: "string" } },
+    }).catch((error) => {
+      contactEmailIndexes.delete(db);
+      throw error;
+    });
+    contactEmailIndexes.set(db, index);
+  }
+  return contactEmailIndexes.get(db);
+}
+
+async function profileChanges(id, body, image, written) {
+  const changes = Object.fromEntries(profileKeys.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+  if (image) {
+    const key = String(id);
+    if (!written.has(key)) written.set(key, await assets.writeLogo(id, image));
+    changes.logo = written.get(key);
+  }
+  return changes;
+}
+
+async function cleanAssets(references) {
+  for (const reference of references) {
+    if (!reference) continue;
+    await assets.removeAsset(reference).catch(() => console.error("Could not remove an unreferenced organizer logo."));
+  }
+}
+
+async function finishOrganizerReservation(owner, body, session, image, written) {
+  if (!await Auth.exists({ _id: owner._id, ...organizerReservation }).session(session ?? null).maxTimeMS(queryTimeout))
+    return undefined;
   const link = { _id: owner.organization_id, authId: owner._id };
   const now = new Date();
   const organization = await Organization.findOneAndUpdate(
@@ -57,6 +98,11 @@ async function finishOrganizerReservation(owner, body, session) {
     .maxTimeMS(queryTimeout);
   if (organization.name !== owner.name || organization.initialEventName !== body.eventName)
     return undefined;
+  const profile = await profileChanges(organization._id, body, image, written);
+  const previousLogo = assets.logoPath(organization._id, organization.logo);
+  organization.set(profile);
+  await organization.save(session ? { session } : { writeConcern: standaloneWriteConcern });
+  if (!session && previousLogo !== organization.logo) await cleanAssets([previousLogo]);
 
   // Keep the reservation protected if another request finished it during bcrypt.
   owner.$where = {
@@ -75,8 +121,8 @@ async function finishOrganizerReservation(owner, body, session) {
   return organizerInfo(organization, owner);
 }
 
-async function saveOrganizer(body, session) {
-  const { name, email, phone, password, eventName, status } = body;
+async function saveOrganizer(body, session, image, written) {
+  const { contact_person: name, contact_email: email, contact_phone: phone, password, eventName, status } = body;
   const reserved = await Auth.findOne({
     ...organizerReservation,
     name,
@@ -86,9 +132,13 @@ async function saveOrganizer(body, session) {
   })
     .session(session ?? null)
     .maxTimeMS(queryTimeout);
-  if (await findDuplicateIdentity(Auth, body, session, reserved?._id))
+  if (await findDuplicateIdentity(Auth, { email, phone }, session, reserved?._id))
     return undefined;
-  if (reserved) return finishOrganizerReservation(reserved, body, session);
+  if (reserved) {
+    const finish = () => finishOrganizerReservation(reserved, body, session, image, written);
+    if (session) return finish();
+    return withOrganizerWrite(reserved.organization_id, finish);
+  }
 
   const owner = new Auth({
     authId: await uniqueNumber("auth"),
@@ -105,7 +155,7 @@ async function saveOrganizer(body, session) {
   });
   if (!session) {
     await owner.save(standaloneWriteConcern);
-    return finishOrganizerReservation(owner, body);
+    return withOrganizerWrite(owner.organization_id, () => finishOrganizerReservation(owner, body, undefined, image, written));
   }
   const organization = new Organization({
     _id: owner.organization_id,
@@ -113,35 +163,45 @@ async function saveOrganizer(body, session) {
     name,
     authId: owner._id,
     initialEventName: eventName,
+    ...await profileChanges(owner.organization_id, body, image, written),
   });
   await organization.save({ session });
   await owner.save({ session });
   return organizerInfo(organization, owner);
 }
 
-exports.createOrganizer = async (body) => {
+exports.createOrganizer = async (body, file) => {
+  const written = new Map();
+  let settled = false;
   try {
+    const image = await assets.prepareLogo(file);
     const topology = await Auth.db.db.admin().command({ hello: 1 });
     const supportsTransactions = topology.setName || topology.msg === "isdbgrid";
     if (!supportsTransactions && topology.isWritablePrimary !== true)
       return failure(503, "Organizer creation requires a writable database.");
 
     await ensureIdentityIndexes(Auth, { websiteManagedOrganizer: true });
+    await ensureOrganizerContactEmails();
     let created;
     if (supportsTransactions) {
       await Auth.db.transaction(async (session) => {
-        created = await saveOrganizer(body, session);
+        created = await saveOrganizer(body, session, image, written);
       });
     } else {
-      created = await saveOrganizer(body);
+      created = await saveOrganizer(body, undefined, image, written);
     }
+    settled = true;
+    if (created?.success === false) return created;
     return created
       ? success(201, "Organizer created.", created)
       : duplicateOrganizer();
   } catch (error) {
+    if (error instanceof EventImageError) return failure(400, error.message);
     if (error.code === 11000 || error.name === "DocumentNotFoundError")
       return duplicateOrganizer();
     return storageFailure("createOrganizer");
+  } finally {
+    if (settled) await cleanAssets(written.values());
   }
 };
 
@@ -150,6 +210,43 @@ const organizerAccountFilter = (id) => ({
   role: LEGACY_AUTH_ROLES.ORGANIZER,
   org_id: null,
 });
+
+async function syncStandaloneContact(operation) {
+  const { _id, operationId, contactEdit } = operation;
+  const { ownerId, authBefore, orgBefore, editedAt, account, profile, clearEvent, previousLogo, uploadedLogo } = contactEdit;
+  const scope = { _id: ownerId, ...organizerAccountFilter(_id) };
+  const options = { runValidators: true, timestamps: false, writeConcern };
+  const lock = { _id, operationId, state: "contactSync" };
+  // Both writes are guarded by the versions accepted during validation. A restart or
+  // concurrent retry can replay the same intent without overwriting a later edit.
+  const organizerScope = { _id, authId: ownerId };
+  let orgWrite;
+  try {
+    // Claim the unique organization email before exposing a new Auth email.
+    orgWrite = await Organization.updateOne({ ...organizerScope, updatedAt: orgBefore },
+      { $set: { ...profile, updatedAt: editedAt }, ...(clearEvent && { $unset: { initialEventName: "" } }) },
+      options).maxTimeMS(queryTimeout);
+  } catch (error) {
+    if (error.code === 11000) {
+      await operations().deleteOne(lock, { writeConcern });
+      await cleanAssets([uploadedLogo]);
+      return duplicateOrganizer();
+    }
+    throw error;
+  }
+  if (!orgWrite.matchedCount && !await Organization.exists({ ...organizerScope, ...profile, updatedAt: editedAt,
+    ...(clearEvent && { initialEventName: { $exists: false } }) }).maxTimeMS(queryTimeout))
+    throw new Error("Organization changed during contact synchronization.");
+
+  const authWrite = await Auth.updateOne({ ...scope, updatedAt: authBefore },
+    { $set: { ...account, updatedAt: editedAt } }, options).maxTimeMS(queryTimeout);
+  if (!authWrite.matchedCount && !await Auth.exists({ ...scope, ...account, updatedAt: editedAt }).maxTimeMS(queryTimeout))
+    throw new Error("Organizer account changed during contact synchronization.");
+  if (account.email || account.status === ORGANIZER_STATUS.DISABLED) revokePrincipal(String(ownerId));
+  if (previousLogo && Object.hasOwn(profile, "logo") && previousLogo !== profile.logo)
+    await cleanAssets([previousLogo]);
+  await operations().deleteOne(lock, { writeConcern });
+}
 
 exports.getAllOrganizers = async (query) => {
   try {
@@ -164,8 +261,10 @@ exports.getAllOrganizers = async (query) => {
       ...ownerStages(),
       {
         $match: searchFilter(query.q, [
+          "contact_person",
           "owner.name",
           "owner.email",
+          "contact_phone",
           "owner.phone",
           "name",
           "initialEventName",
@@ -221,7 +320,7 @@ exports.getAllOrganizers = async (query) => {
             { $sort: { _id: -1 } },
             { $skip: (page - 1) * pageSize },
             { $limit: pageSize },
-            { $project: { name: 1, initialEventName: 1, owner: 1 } },
+            { $project: { name: 1, initialEventName: 1, logo: 1, contact_person: 1, contact_phone: 1, owner: 1 } },
           ],
           count: [statusFilter, { $count: "total" }],
           statusCounts: [
@@ -260,10 +359,19 @@ exports.getOrganizerById = async (id, actor) => {
     }
     const organization = await findOrganizer(id);
     if (!organization) return failure(404, "Organizer not found.");
+    const pending = actor.role === WEBSITE_ROLES.SUPER_ADMIN &&
+      await operations().findOne({ _id: new Types.ObjectId(id), state: "contactSync" }, { projection: { _id: 1 } });
     return success(
       200,
       "Organizer fetched.",
-      organizerInfo(organization, organization.owner),
+      {
+        ...organizerInfo(organization, organization.owner),
+        reference: organization.orgId ?? null,
+        createdAt: organization.createdAt ?? null,
+        description: organization.description ?? null,
+        address: organization.address ?? null,
+        ...(pending && { contactSyncPending: true }),
+      },
     );
   } catch {
     return storageFailure("getOrganizer");
@@ -272,75 +380,136 @@ exports.getOrganizerById = async (id, actor) => {
 
 exports.updateOrganizer = async (
   id,
-  { name, email, phone, password, eventName, status },
+  body,
+  file,
 ) => {
+  const { contact_person: name, contact_email: email, contact_phone: phone, password, eventName, status } = body;
+  const written = new Map();
+  let previousLogo;
+  let settled = false;
+  let synchronizing = false;
   try {
-    let result;
-    let principalToRevoke;
-    await Auth.db.transaction(async (session) => {
-      principalToRevoke = undefined;
-      const organization = await Organization.findById(id)
-        .session(session)
-        .maxTimeMS(queryTimeout);
-      const owner =
-        organization?.authId &&
-        (await Auth.findOne({
-          _id: organization.authId,
-          ...organizerAccountFilter(organization._id),
-        })
+    const image = await assets.prepareLogo(file);
+    const pending = await operations().findOne({ _id: new Types.ObjectId(id), state: "contactSync" });
+    if (pending) {
+      synchronizing = true;
+      const conflict = await syncStandaloneContact(pending);
+      synchronizing = false;
+      if (conflict) return conflict;
+    }
+    if (email !== undefined || phone !== undefined) {
+      await ensureIdentityIndexes(Auth, { websiteManagedOrganizer: true });
+      if (email !== undefined) await ensureOrganizerContactEmails();
+    }
+    return await withOrganizerWrite(id, async (lock) => {
+      const topology = await Auth.db.db.admin().command({ hello: 1 });
+      const supportsTransactions = topology.setName || topology.msg === "isdbgrid";
+      if (!supportsTransactions && topology.isWritablePrimary !== true)
+        return failure(503, "Organizer updates require a writable database.");
+      if (!supportsTransactions && password !== undefined)
+        return failure(503, "Password changes require MongoDB transactions. Leave Password blank to save contact and profile changes.");
+      let result;
+      let principalToRevoke;
+      const save = async (session) => {
+        principalToRevoke = undefined;
+        previousLogo = undefined;
+        const organization = await Organization.findById(id)
+          .select("+initialEventName")
           .session(session)
-          .maxTimeMS(queryTimeout));
-      if (!owner) {
-        result = failure(404, "Organizer not found.");
-        return;
-      }
-      if (status === ORGANIZER_STATUS.ACTIVE && owner.is_status !== true) {
-        result = failure(409, "The legacy account is inactive.");
-        return;
-      }
+          .maxTimeMS(queryTimeout);
+        const owner =
+          organization?.authId &&
+          (await Auth.findOne({
+            _id: organization.authId,
+            ...organizerAccountFilter(organization._id),
+          })
+            .session(session)
+            .maxTimeMS(queryTimeout));
+        if (!owner) {
+          result = failure(404, "Organizer not found.");
+          return;
+        }
+        if (status === ORGANIZER_STATUS.ACTIVE && owner.is_status !== true) {
+          result = failure(409, "The legacy account is inactive.");
+          return;
+        }
 
-      const emailChanged = email !== undefined && owner.email !== email;
-      const phoneChanged = phone !== undefined && owner.phone !== phone;
-      if (
-        (emailChanged || phoneChanged) &&
-        (await findDuplicateIdentity(
-          Auth,
-          {
-            email: emailChanged ? email : undefined,
-            phone: phoneChanged ? phone : undefined,
-          },
-          session,
-          owner._id,
-        ))
-      ) {
-        result = duplicateOrganizer();
-        return;
-      }
+        const emailChanged = email !== undefined && owner.email !== email;
+        const phoneChanged = phone !== undefined && owner.phone !== phone;
+        if (
+          (emailChanged || phoneChanged) &&
+          (await findDuplicateIdentity(
+            Auth,
+            {
+              email: emailChanged ? email : undefined,
+              phone: phoneChanged ? phone : undefined,
+            },
+            session,
+            owner._id,
+          ))
+        ) {
+          result = duplicateOrganizer();
+          return;
+        }
 
-      if (name !== undefined) {
-        if (organization.name === owner.name) organization.name = name;
-        owner.name = name;
-      }
-      if (eventName !== undefined)
-        organization.initialEventName = eventName || undefined;
-      if (emailChanged) owner.email = email;
-      if (phoneChanged) owner.phone = phone;
-      if (status !== undefined) owner.status = status;
-      if (password) owner.password = password;
+        const account = {
+          ...(name !== undefined && owner.name !== name && { name }),
+          ...(emailChanged && { email }),
+          ...(phoneChanged && { phone }),
+          ...(status !== undefined && owner.status !== status && { status }),
+        };
+        const oldLogo = organization.logo;
+        const profile = await profileChanges(id, body, image, written);
+        const standaloneSync = !session && Object.keys(account).length > 0;
+        if (standaloneSync) {
+          const editedAt = new Date(Math.max(Date.now(), Number(owner.updatedAt ?? 0) + 1, Number(organization.updatedAt ?? 0) + 1));
+          const contactEdit = {
+            ownerId: owner._id, authBefore: owner.updatedAt ?? null, orgBefore: organization.updatedAt ?? null, editedAt, account,
+            profile: { ...profile, ...(eventName && { initialEventName: eventName }) },
+            clearEvent: eventName === "",
+            previousLogo: assets.logoPath(id, oldLogo),
+            uploadedLogo: image ? profile.logo : null,
+          };
+          synchronizing = true;
+          const saved = await operations().updateOne({ ...lock, state: "write" },
+            { $set: { state: "contactSync", contactEdit } }, { writeConcern });
+          if (!saved.matchedCount) throw new Error("Organizer contact reservation changed.");
+          const conflict = await syncStandaloneContact({ ...lock, contactEdit });
+          synchronizing = false;
+          if (conflict) {
+            result = conflict;
+            return;
+          }
+        }
+        if (eventName !== undefined)
+          organization.initialEventName = eventName || undefined;
+        owner.set(account);
+        if (password) owner.password = password;
 
-      await organization.save({ session });
-      await owner.save({ session });
-      result = success(
-        200,
-        "Organizer updated.",
-        organizerInfo(organization, owner),
-      );
-      if (password || emailChanged || status === ORGANIZER_STATUS.DISABLED)
-        principalToRevoke = String(owner._id);
+        organization.set(profile);
+        if (!standaloneSync)
+          await organization.save(session ? { session } : { writeConcern: standaloneWriteConcern });
+        if (session) await owner.save({ session });
+        if (!standaloneSync && oldLogo !== organization.logo) previousLogo = assets.logoPath(id, oldLogo);
+        result = success(
+          200,
+          "Organizer updated.",
+          organizerInfo(organization, owner),
+        );
+        if (!standaloneSync && (password || emailChanged || status === ORGANIZER_STATUS.DISABLED))
+          principalToRevoke = String(owner._id);
+      };
+      if (supportsTransactions) await Auth.db.transaction(save);
+      else await save(null);
+      settled = true;
+      if (principalToRevoke) revokePrincipal(principalToRevoke);
+      await cleanAssets([previousLogo]);
+      return result;
     });
-    if (principalToRevoke) revokePrincipal(principalToRevoke);
-    return result;
   } catch (error) {
+    if (error instanceof EventImageError) return failure(400, error.message);
+    if (synchronizing)
+      return failure(503, "Contact synchronization did not finish. Reopen the organizer and retry the edit.");
     if (error.code === 11000) return duplicateOrganizer();
     if (error.code === 20)
       return failure(
@@ -348,37 +517,41 @@ exports.updateOrganizer = async (
         "Organizer updates require a MongoDB deployment that supports transactions.",
       );
     return storageFailure("updateOrganizer");
+  } finally {
+    if (settled) await cleanAssets(written.values());
   }
 };
 
 exports.updateOrganizerStatus = async (id, { status }) => {
   try {
-    const organization = await findOrganizer(id);
-    if (!organization) return failure(404, "Organizer not found.");
-    const activating = status === ORGANIZER_STATUS.ACTIVE;
-    const owner = await Auth.findOneAndUpdate(
-      {
-        _id: organization.owner._id,
-        ...organizerAccountFilter(organization._id),
-        ...(activating ? { is_status: true } : {}),
-      },
-      { $set: { status } },
-      { new: true, runValidators: true },
-    )
-      .select("name email phone status is_status")
-      .maxTimeMS(queryTimeout)
-      .lean();
-    if (!owner)
-      return failure(
-        409,
-        "The legacy account is inactive or its organization link changed.",
+    return await withOrganizerWrite(id, async () => {
+      const organization = await findOrganizer(id);
+      if (!organization) return failure(404, "Organizer not found.");
+      const activating = status === ORGANIZER_STATUS.ACTIVE;
+      const owner = await Auth.findOneAndUpdate(
+        {
+          _id: organization.owner._id,
+          ...organizerAccountFilter(organization._id),
+          ...(activating ? { is_status: true } : {}),
+        },
+        { $set: { status } },
+        { new: true, runValidators: true },
+      )
+        .select("name email phone status is_status")
+        .maxTimeMS(queryTimeout)
+        .lean();
+      if (!owner)
+        return failure(
+          409,
+          "The legacy account is inactive or its organization link changed.",
+        );
+      if (!activating) revokePrincipal(String(owner._id));
+      return success(
+        200,
+        "Organizer status updated.",
+        organizerInfo(organization, owner),
       );
-    if (!activating) revokePrincipal(String(owner._id));
-    return success(
-      200,
-      "Organizer status updated.",
-      organizerInfo(organization, owner),
-    );
+    });
   } catch {
     return storageFailure("setOrganizerStatus");
   }

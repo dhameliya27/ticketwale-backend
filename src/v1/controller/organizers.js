@@ -1,4 +1,5 @@
 const service = require("../services/organizers.services");
+const deletion = require("../services/organizerDeletion.services");
 const { DATABASE } = require("../../../common/errorMessage");
 
 function respond(res, result) {
@@ -9,7 +10,7 @@ function respond(res, result) {
 
 exports.createOrganizer = async (req, res) => {
   try {
-    return respond(res, await service.createOrganizer(req.management.body));
+    return respond(res, await service.createOrganizer(req.management.body, req.file));
   } catch {
     return res.status(DATABASE[0]).json({ message: DATABASE[1] });
   }
@@ -41,8 +42,25 @@ exports.updateOrganizer = async (req, res) => {
       await service.updateOrganizer(
         req.management.params.id,
         req.management.body,
+        req.file,
       ),
     );
+  } catch {
+    return res.status(DATABASE[0]).json({ message: DATABASE[1] });
+  }
+};
+
+exports.deleteOrganizerPreview = async (req, res) => {
+  try {
+    return respond(res, await deletion.deleteOrganizerPreview(req.management.params.id, req.organizerWritersIsolated));
+  } catch {
+    return res.status(DATABASE[0]).json({ message: DATABASE[1] });
+  }
+};
+
+exports.deleteOrganizer = async (req, res) => {
+  try {
+    return respond(res, await deletion.deleteOrganizer(req.management.params.id, req.management.body, req.organizerWritersIsolated));
   } catch {
     return res.status(DATABASE[0]).json({ message: DATABASE[1] });
   }

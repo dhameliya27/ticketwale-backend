@@ -54,6 +54,8 @@ const eventService = {
           }
         },
 
+        { $project: { "organizer.contact_email": 0 } },
+
         // Split into arrays
         {
           $facet: {
@@ -411,6 +413,8 @@ const eventService = {
             preserveNullAndEmptyArrays: true
           }
         },
+
+        { $project: { "organizer.contact_email": 0 } },
 
         // All zones for this event
         {

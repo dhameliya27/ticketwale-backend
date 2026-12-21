@@ -104,7 +104,8 @@ function findOrganizer(id) {
   return Organization.aggregate([
     { $match: { _id: new Types.ObjectId(id) } },
     ...ownerStages(),
-    { $project: { name: 1, initialEventName: 1, owner: 1 } },
+    { $project: { name: 1, orgId: 1, initialEventName: 1, owner: 1, createdAt: 1, description: 1, address: 1,
+      logo: 1, t_c: 1, notes: 1, contact_person: 1, contact_phone: 1 } },
   ])
     .option({ maxTimeMS: queryTimeout })
     .then(([organization]) => organization);
@@ -113,11 +114,15 @@ function findOrganizer(id) {
 function organizerInfo(organization, owner) {
   return {
     id: String(organization._id),
-    name: owner.name,
     organizationName: organization.name,
-    email: owner.email,
-    phone: owner.phone,
     eventName: organization.initialEventName ?? null,
+    ...(organization.logo !== undefined && { logo: organization.logo }),
+    ...(organization.t_c !== undefined && { t_c: organization.t_c }),
+    ...(organization.notes !== undefined && { notes: organization.notes }),
+    contact_person: organization.contact_person?.trim() || owner.name,
+    // Only the verified linked Auth address can be used to sign in.
+    contact_email: owner.email,
+    contact_phone: organization.contact_phone?.trim() || owner.phone,
     role: WEBSITE_ROLES.ORGANIZER,
     status: isActiveAccount(owner)
       ? ORGANIZER_STATUS.ACTIVE
