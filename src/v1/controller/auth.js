@@ -37,15 +37,11 @@ exports.login = async (req, res) => {
       return storageFailure(res);
     }
     if (result.success === false) {
-      return res.status(result.status).json({ message: result.message });
+      return res.status(result.status).json({ message: result.message, ...(result.code && { code: result.code }) });
     }
 
     const { session, ...body } = result;
-    res.cookie(cookieName, session.token, {
-      ...cookieOptions,
-      ...(session.maxAge !== undefined && { maxAge: session.maxAge }),
-    });
-    res.clearCookie(cookieName, previousCookieOptions);
+    exports.writeAdminCookie(res, session);
     return handleResponse(res, body);
   } catch {
     return storageFailure(res);
@@ -88,4 +84,12 @@ exports.listOrganizations = async (req, res) => {
   } catch {
     return storageFailure(res);
   }
+};
+
+exports.writeAdminCookie = (res, session) => {
+  res.cookie(cookieName, session.token, {
+    ...cookieOptions,
+    ...(session.maxAge !== undefined && { maxAge: session.maxAge }),
+  });
+  res.clearCookie(cookieName, previousCookieOptions);
 };

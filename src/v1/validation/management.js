@@ -3,7 +3,7 @@ const { ORGANIZER_STATUS } = require("../constants/organizerStatus");
 
 const id = Joi.string().hex().length(24).lowercase();
 const status = Joi.string()
-  .valid(...Object.values(ORGANIZER_STATUS))
+  .valid(ORGANIZER_STATUS.ACTIVE, ORGANIZER_STATUS.DISABLED)
   .required();
 const accountFields = {
   name: Joi.string().trim().min(3).max(50).required(),
@@ -80,7 +80,7 @@ exports.listOrganizers = validate({
   query: Joi.object({
     ...listFields,
     organizationId: id,
-    status: status.optional(),
+    status: Joi.string().valid(...Object.values(ORGANIZER_STATUS)),
   }),
 });
 exports.getOrganizer = validate({ params: idParams, query: empty });

@@ -1,10 +1,12 @@
 const Joi = require("joi");
+const { normalizePhone } = require("../utils/websiteIdentity");
 
 const loginSchema = Joi.object({
-  email: Joi.string().trim().email().max(100).required(),
+  email: Joi.string().trim().email().max(100),
+  phone: Joi.string().trim().max(30).custom((value, helpers) => normalizePhone(value) || helpers.error("any.invalid")),
   password: Joi.string().max(72, "utf8").required(),
   rememberMe: Joi.boolean().strict().default(false),
-}).required();
+}).xor("email", "phone").required();
 
 const id = Joi.string().hex().length(24).lowercase();
 const optionsSchema = Joi.object({

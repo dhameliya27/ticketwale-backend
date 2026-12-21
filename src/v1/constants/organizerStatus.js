@@ -1,6 +1,7 @@
 exports.ORGANIZER_STATUS = Object.freeze({
   ACTIVE: "active",
   DISABLED: "disabled",
+  PENDING_APPROVAL: "pending_approval",
 });
 
 exports.isActiveAccount = (account) =>

@@ -6,8 +6,10 @@ const errorMessage = require("../../../common/errorMessage");
 const sessions = require("../middleware/session");
 const { LEGACY_AUTH_ROLES, WEBSITE_ROLES } = require("../constants/roles");
 const { isActiveAccount } = require("../constants/organizerStatus");
+const { readIdentity, normalizePhone } = require("../utils/websiteIdentity");
+const { identifierQuery, isVerifiedIdentifier } = require("../utils/websiteIdentifier");
 
-const projection = "name email role password is_status status org_id organization_id";
+const projection = "name email phone role password is_status status org_id organization_id";
 const queryTimeout = 5000;
 const pageSize = 50;
 let dummyHash;
@@ -61,30 +63,65 @@ async function getAccess(account, superAdminIds) {
     return { name: account.name, role: WEBSITE_ROLES.ORGANIZER, organization: organizationInfo(ownedOrganization) };
 }
 
+const organizerPending = "Your organizer account is currently under review.\n\nWe have received your registration successfully. Our team will contact you via your registered email address once your account has been activated.";
+const denied = () => failure(errorMessage.UNAUTHORIZED[0], errorMessage.LOGIN_ISSUE[1]);
+
+async function checkCredentials(identifier, password) {
+    const candidates = await Auth.find(identifierQuery(identifier))
+        .collation({ locale: "en", strength: 2 })
+        .select(projection).limit(2).maxTimeMS(queryTimeout).lean();
+    const account = candidates.length === 1 ? candidates[0] : null;
+    const identity = account?.role === LEGACY_AUTH_ROLES.ORGANIZER
+        ? await readIdentity(account._id, WEBSITE_ROLES.ORGANIZER)
+        : null;
+    const websiteProofRequired = Boolean(identity || normalizePhone(identifier));
+    const candidateHash = identity && !isActiveAccount(account)
+        ? identity.pendingPasswordHash
+        : account?.password;
+    const hash = (!websiteProofRequired || isVerifiedIdentifier(identity, account, identifier)) &&
+        typeof candidateHash === "string" && /^\$2[ab]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(candidateHash) ? candidateHash : null;
+    if (!hash) dummyHash ??= bcrypt.hash(randomBytes(24).toString("base64url"), 10);
+    return await bcrypt.compare(password, hash || await dummyHash) && hash ? account : null;
+}
+
+async function organizerState(account) {
+    if (account.role !== LEGACY_AUTH_ROLES.ORGANIZER || isActiveAccount(account)) return null;
+    if (account.org_id || !account.organization_id ||
+        !await Organization.exists({ _id: account.organization_id, authId: account._id }).maxTimeMS(queryTimeout)) return null;
+    if (account.status === "pending_approval") {
+        return { ...failure(403, organizerPending), code: "ORGANIZER_PENDING_APPROVAL" };
+    }
+    return { ...failure(403, "Your organizer account is disabled. Contact Ticketwale support."), code: "ORGANIZER_DISABLED" };
+}
+
+exports.verifyOrganizer = async (identifier, password) => {
+    if (Auth.db.readyState !== 1) return databaseUnavailable();
+    const account = await checkCredentials(identifier, password);
+    if (account?.role !== LEGACY_AUTH_ROLES.ORGANIZER) return denied();
+    const blocked = await organizerState(account);
+    if (blocked) return blocked;
+    const user = await getAccess(account, new Set());
+    return user ? { success: true, account, user, stamp: accountStamp(account) } : denied();
+};
+
+exports.redeemOrganizer = async (principalId, stamp, previousToken) => {
+    const account = await Auth.findById(principalId).select(projection).maxTimeMS(queryTimeout).lean();
+    if (account?.role !== LEGACY_AUTH_ROLES.ORGANIZER || accountStamp(account) !== stamp) return null;
+    const user = await getAccess(account, new Set());
+    return user ? sessions.create(String(account._id), stamp, previousToken) : null;
+};
+
 exports.login = async (body, previousToken, superAdminIds) => {
-    let obj = {};
-
     try {
-        if (Auth.db.readyState !== 1) {
-            return databaseUnavailable();
+        if (Auth.db.readyState !== 1) return databaseUnavailable();
+        const account = await checkCredentials(body.email || body.phone, body.password);
+        if (!account) return denied();
+        if (account.role === LEGACY_AUTH_ROLES.ORGANIZER) {
+            const blocked = await organizerState(account);
+            if (blocked) return blocked;
         }
-        const candidates = await Auth.find({ email: body.email })
-            .collation({ locale: "en", strength: 2 })
-            .select(projection).limit(2).maxTimeMS(queryTimeout).lean();
-        const account = candidates.length === 1 ? candidates[0] : null;
-        const hash = typeof account?.password === "string" &&
-            /^\$2[ab]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(account.password) ? account.password : null;
-
-        if (!hash) {
-            dummyHash ??= bcrypt.hash(randomBytes(24).toString("base64url"), 10);
-        }
-
-        const verified = await bcrypt.compare(body.password, hash || await dummyHash);
-        const user = verified && hash ? await getAccess(account, superAdminIds) : null;
-        if (!user) {
-            return failure(errorMessage.UNAUTHORIZED[0], errorMessage.LOGIN_ISSUE[1]);
-        }
-
+        const user = await getAccess(account, superAdminIds);
+        if (!user) return denied();
         const session = sessions.create(String(account._id), accountStamp(account), previousToken, {
             rememberMe: body.rememberMe === true,
         });
@@ -92,8 +129,7 @@ exports.login = async (body, previousToken, superAdminIds) => {
             return failure(503, "Authentication is temporarily unavailable.");
         }
 
-        obj = { success: true, status: 200, message: "Login successful", data: user, session };
-        return obj;
+        return { success: true, status: 200, message: "Login successful", data: user, session };
     } catch {
         return databaseError("login");
     }
@@ -104,7 +140,7 @@ exports.getCurrentUser = async (token, superAdminIds) => {
 
     try {
         const session = sessions.read(token);
-        if (!session) {
+        if (!session || !/^[a-f0-9]{24}$/.test(session.principalId)) {
             return failure(...errorMessage.UNAUTHORIZED);
         }
         if (Auth.db.readyState !== 1) {

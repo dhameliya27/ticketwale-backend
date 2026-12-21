@@ -124,9 +124,9 @@ function organizerInfo(organization, owner) {
     contact_email: owner.email,
     contact_phone: organization.contact_phone?.trim() || owner.phone,
     role: WEBSITE_ROLES.ORGANIZER,
-    status: isActiveAccount(owner)
-      ? ORGANIZER_STATUS.ACTIVE
-      : ORGANIZER_STATUS.DISABLED,
+    status: owner.status === ORGANIZER_STATUS.PENDING_APPROVAL
+      ? ORGANIZER_STATUS.PENDING_APPROVAL
+      : isActiveAccount(owner) ? ORGANIZER_STATUS.ACTIVE : ORGANIZER_STATUS.DISABLED,
   };
 }
 

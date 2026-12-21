@@ -73,6 +73,7 @@ exports.updateOrganizerStatus = async (req, res) => {
       await service.updateOrganizerStatus(
         req.management.params.id,
         req.management.body,
+        req.websiteDelivery?.sendOrganizerActivation,
       ),
     );
   } catch {

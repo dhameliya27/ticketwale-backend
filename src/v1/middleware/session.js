@@ -5,6 +5,7 @@ const idleLifetime = 30 * 60 * 1000;
 const rememberMeLifetime = 7 * 24 * 60 * 60 * 1000;
 const maxSessions = 2048;
 const sessions = new Map();
+const userSessions = new Map();
 
 exports.cookieName = "__Secure-tw-admin-v1";
 exports.cookieOptions = Object.freeze({
@@ -26,10 +27,11 @@ function findKey(token) {
 
 exports.read = (token, now = Date.now()) => {
     const key = findKey(token);
-    const session = sessions.get(key);
+    const store = sessions.has(key) ? sessions : userSessions;
+    const session = store.get(key);
 
     if (!session || session.expiresAt <= now || session.idleExpiresAt <= now) {
-        sessions.delete(key);
+        store.delete(key);
         return null;
     }
 
@@ -39,21 +41,22 @@ exports.read = (token, now = Date.now()) => {
 exports.create = (
     principalId, stamp, previousToken, { rememberMe = false, now = Date.now() } = {},
 ) => {
-    for (const [key, item] of sessions) {
+    const store = principalId.startsWith("user:") ? userSessions : sessions;
+    for (const [key, item] of store) {
         if (item.expiresAt <= now || item.idleExpiresAt <= now) {
-            sessions.delete(key);
+            store.delete(key);
         }
     }
 
     const previousKey = findKey(previousToken);
-    if (sessions.size >= maxSessions && !sessions.has(previousKey)) {
+    if (store.size >= maxSessions && !store.has(previousKey)) {
         return null;
     }
 
-    sessions.delete(previousKey);
+    store.delete(previousKey);
     const token = randomBytes(32).toString("base64url");
     const expiresAt = now + (rememberMe ? rememberMeLifetime : absoluteLifetime);
-    sessions.set(digest(token), {
+    store.set(digest(token), {
         principalId,
         stamp,
         rememberMe,
@@ -76,13 +79,16 @@ exports.touch = (token, session, now = Date.now()) => {
 };
 
 exports.revoke = (token) => {
-    sessions.delete(findKey(token));
+    const key = findKey(token);
+    sessions.delete(key);
+    userSessions.delete(key);
 };
 
 exports.revokePrincipal = (principalId) => {
-    for (const [key, session] of sessions) {
+    const store = principalId.startsWith("user:") ? userSessions : sessions;
+    for (const [key, session] of store) {
         if (session.principalId === principalId) {
-            sessions.delete(key);
+            store.delete(key);
         }
     }
 };

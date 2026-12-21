@@ -13,6 +13,7 @@ const rozarpayHelper = require("../../helpers/razorpay");
 const axios = require("axios");
 const crypto = require("crypto");
 const Setting = require("../../model/setting");
+const { allowsLegacyPhoneLogin } = require("../v1/utils/websiteIdentity");
 
 
 const userToken = async (userId, tokensArray, hashIds) => {
@@ -100,6 +101,13 @@ const userService = {
 
             const { phone, otp, name, fcmToken } = body;
             let checkPhone = await User.findOne({ phone: phone });
+            if (!await allowsLegacyPhoneLogin(checkPhone, phone)) {
+                return {
+                    success: false,
+                    status: errorMessage.LOGIN_ISSUE[0],
+                    message: errorMessage.LOGIN_ISSUE[1],
+                };
+            }
             if (checkPhone == null) {
                 body["userId"] = await commonFunc.uniqueNumber('user');
                 checkPhone = await User.create(body)
@@ -351,7 +359,7 @@ const userService = {
             const phone = body.phone
             const generateOTP = crypto.randomInt(100000, 1000000).toString();
             const showData = await User.findOne({ phone: phone })
-            if (!showData) {
+            if (!showData || !await allowsLegacyPhoneLogin(showData, phone)) {
                 obj = {
                     success: false,
                     status: 400,

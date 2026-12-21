@@ -1,14 +1,17 @@
 const { randomBytes } = require("node:crypto");
+const bcrypt = require("bcrypt");
 const { Types } = require("mongoose");
 const Organization = require("../../../model/organizer.model");
 const Auth = require("../../../model/auth.model");
 const { uniqueNumber } = require("../../../common/commonFunction");
 const { LEGACY_AUTH_ROLES, WEBSITE_ROLES } = require("../constants/roles");
-const { ORGANIZER_STATUS } = require("../constants/organizerStatus");
+const { ORGANIZER_STATUS, isActiveAccount } = require("../constants/organizerStatus");
 const { revokePrincipal } = require("../middleware/session");
 const assets = require("../utils/organizerAssets");
 const { EventImageError } = require("../utils/eventImages");
 const { operations, writeConcern, withOrganizerWrite } = require("../utils/organizerOperations");
+const { identities, readIdentity, matchVerifiedIdentifier } = require("../utils/websiteIdentity");
+const { sendOrganizerActivation } = require("../utils/websiteDelivery");
 const {
   failure,
   success,
@@ -211,6 +214,69 @@ const organizerAccountFilter = (id) => ({
   org_id: null,
 });
 
+function registrationInfo(identity, owner) {
+  if (!identity) return null;
+  return {
+    registeredAt: identity.registeredAt,
+    emailVerified: matchVerifiedIdentifier(identity, owner, "email", identity.email),
+    phoneVerified: matchVerifiedIdentifier(identity, owner, "sms", identity.phone),
+  };
+}
+
+async function updateRegisteredOrganizer(organization, owner, identity, status, sendActivation) {
+  const { ACTIVE, DISABLED } = ORGANIZER_STATUS;
+  const registration = registrationInfo(identity, owner);
+  const current = organizerInfo(organization, owner);
+  if (current.status === status)
+    return success(200, "Organizer status updated.", { ...current, registration });
+
+  const activating = status === ACTIVE;
+  const currentlyActive = isActiveAccount(owner);
+  const identityFilter = { _id: owner._id, role: WEBSITE_ROLES.ORGANIZER, state: "ready" };
+  const accountUpdate = { status, is_status: activating };
+  if (activating) {
+    if (!registration.emailVerified ||
+        !/^\$2[ab]\$\d\d\$[./A-Za-z0-9]{53}$/.test(identity.pendingPasswordHash ?? "")) {
+      return failure(409, "The organizer's credentials or verified contact could not be confirmed.");
+    }
+    accountUpdate.password = identity.pendingPasswordHash;
+  } else if (status === DISABLED) {
+    if (currentlyActive) {
+      // Stage the active credential before closing access so a retry can safely publish a replacement.
+      const staged = await identities().updateOne(identityFilter, {
+        $set: { pendingPasswordHash: owner.password, approvedAt: identity.approvedAt ?? new Date() },
+      }, { writeConcern });
+      if (!staged.matchedCount) return failure(409, "The registration changed. Refresh and try again.");
+      accountUpdate.password = await bcrypt.hash(randomBytes(32).toString("base64url"), 10);
+    }
+    accountUpdate.tokens = [];
+  }
+
+  const updated = await Auth.findOneAndUpdate(
+    { _id: owner._id, ...organizerAccountFilter(organization._id), status: owner.status ?? null,
+      is_status: owner.is_status, email: owner.email, phone: owner.phone, password: owner.password },
+    { $set: accountUpdate },
+    { new: true, runValidators: true, writeConcern },
+  ).select("name email phone status is_status").maxTimeMS(queryTimeout).lean();
+  if (!updated) return failure(409, "The organizer account changed. Refresh and try again.");
+
+  const data = { ...organizerInfo(organization, updated), registration };
+  if (!activating) {
+    revokePrincipal(String(owner._id));
+  } else {
+    await identities().updateOne({ ...identityFilter, pendingPasswordHash: identity.pendingPasswordHash }, {
+      $set: { approvedAt: identity.approvedAt ?? new Date() }, $unset: { pendingPasswordHash: "" },
+    }, { writeConcern }).catch(() => console.error("V1 could not finalize Organizer approval metadata."));
+    if (!identity.approvedAt) {
+      const delivery = await sendActivation({
+        email: updated.email, name: updated.name, phoneVerified: registration.phoneVerified,
+      }).catch(() => ({ status: "failed" }));
+      data.activationNotification = delivery?.status ?? "failed";
+    }
+  }
+  return success(200, "Organizer status updated.", data);
+}
+
 async function syncStandaloneContact(operation) {
   const { _id, operationId, contactEdit } = operation;
   const { ownerId, authBefore, orgBefore, editedAt, account, profile, clearEvent, previousLogo, uploadedLogo } = contactEdit;
@@ -273,30 +339,24 @@ exports.getAllOrganizers = async (query) => {
       {
         $set: {
           websiteStatus: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ["$owner.is_status", true] },
-                  {
-                    $or: [
-                      { $eq: [{ $ifNull: ["$owner.status", null] }, null] },
+            $switch: {
+              branches: [
+                {
+                  case: { $eq: ["$owner.status", ORGANIZER_STATUS.PENDING_APPROVAL] },
+                  then: ORGANIZER_STATUS.PENDING_APPROVAL,
+                },
+                {
+                  case: {
+                    $and: [
+                      { $eq: ["$owner.is_status", true] },
                       {
                         $eq: [
                           {
                             $toLower: {
                               $trim: {
-                                input: {
-                                  $cond: [
-                                    {
-                                      $eq: [
-                                        { $type: "$owner.status" },
-                                        "string",
-                                      ],
-                                    },
-                                    "$owner.status",
-                                    "",
-                                  ],
-                                },
+                                input: { $convert: {
+                                  input: "$owner.status", to: "string", onError: "", onNull: ORGANIZER_STATUS.ACTIVE,
+                                } },
                               },
                             },
                           },
@@ -305,11 +365,11 @@ exports.getAllOrganizers = async (query) => {
                       },
                     ],
                   },
-                ],
-              },
-              ORGANIZER_STATUS.ACTIVE,
-              ORGANIZER_STATUS.DISABLED,
-            ],
+                  then: ORGANIZER_STATUS.ACTIVE,
+                },
+              ],
+              default: ORGANIZER_STATUS.DISABLED,
+            },
           },
         },
       },
@@ -334,6 +394,7 @@ exports.getAllOrganizers = async (query) => {
     );
     const active = counts[ORGANIZER_STATUS.ACTIVE] ?? 0;
     const disabled = counts[ORGANIZER_STATUS.DISABLED] ?? 0;
+    const pendingApproval = counts[ORGANIZER_STATUS.PENDING_APPROVAL] ?? 0;
     const data = {
       items: result.rows.map((organization) =>
         organizerInfo(organization, organization.owner),
@@ -341,7 +402,7 @@ exports.getAllOrganizers = async (query) => {
       page,
       pageSize,
       total: result.count[0]?.total ?? 0,
-      summary: { total: active + disabled, active, disabled },
+      summary: { total: active + disabled + pendingApproval, active, disabled, ...(pendingApproval > 0 && { pendingApproval }) },
     };
     return success(200, "Organizers fetched.", data);
   } catch {
@@ -361,6 +422,8 @@ exports.getOrganizerById = async (id, actor) => {
     if (!organization) return failure(404, "Organizer not found.");
     const pending = actor.role === WEBSITE_ROLES.SUPER_ADMIN &&
       await operations().findOne({ _id: new Types.ObjectId(id), state: "contactSync" }, { projection: { _id: 1 } });
+    const registration = actor.role === WEBSITE_ROLES.SUPER_ADMIN &&
+      registrationInfo(await readIdentity(organization.owner._id, WEBSITE_ROLES.ORGANIZER), organization.owner);
     return success(
       200,
       "Organizer fetched.",
@@ -371,6 +434,7 @@ exports.getOrganizerById = async (id, actor) => {
         description: organization.description ?? null,
         address: organization.address ?? null,
         ...(pending && { contactSyncPending: true }),
+        ...(registration && { registration }),
       },
     );
   } catch {
@@ -427,6 +491,13 @@ exports.updateOrganizer = async (
             .maxTimeMS(queryTimeout));
         if (!owner) {
           result = failure(404, "Organizer not found.");
+          return;
+        }
+        const identity = await readIdentity(owner._id, WEBSITE_ROLES.ORGANIZER);
+        if ((identity || owner.status === ORGANIZER_STATUS.PENDING_APPROVAL) &&
+            (status !== undefined || password !== undefined ||
+             (email !== undefined && email !== owner.email) || (phone !== undefined && phone !== owner.phone))) {
+          result = failure(409, "Use Organizer approval and verified password recovery to change account access.");
           return;
         }
         if (status === ORGANIZER_STATUS.ACTIVE && owner.is_status !== true) {
@@ -522,11 +593,20 @@ exports.updateOrganizer = async (
   }
 };
 
-exports.updateOrganizerStatus = async (id, { status }) => {
+exports.updateOrganizerStatus = async (id, { status }, sendActivation = sendOrganizerActivation) => {
   try {
     return await withOrganizerWrite(id, async () => {
       const organization = await findOrganizer(id);
       if (!organization) return failure(404, "Organizer not found.");
+      const identity = await readIdentity(organization.owner._id, WEBSITE_ROLES.ORGANIZER);
+      if (identity) {
+        const registeredOwner = await Auth.findOne({ _id: organization.owner._id, ...organizerAccountFilter(organization._id) })
+          .select("name email phone status is_status password").maxTimeMS(queryTimeout).lean();
+        if (!registeredOwner) return failure(409, "The organizer's account link changed.");
+        return updateRegisteredOrganizer(organization, registeredOwner, identity, status, sendActivation);
+      }
+      if (organization.owner.status === ORGANIZER_STATUS.PENDING_APPROVAL)
+        return failure(409, "The organizer's verification has not completed.");
       const activating = status === ORGANIZER_STATUS.ACTIVE;
       const owner = await Auth.findOneAndUpdate(
         {

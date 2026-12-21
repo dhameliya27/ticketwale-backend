@@ -14,7 +14,7 @@ function databaseTarget(client) {
   ]);
 }
 
-function parseAdminOrigin(origin) {
+function parseOrigin(origin) {
   if (!originPattern.test(origin)) return null;
 
   const url = new URL(origin);
@@ -30,14 +30,21 @@ function configuredIds(env) {
 
 exports.getAuthConfig = (env = process.env) => {
   let origin = null;
+  let publicOrigin = null;
   try {
-    origin = parseAdminOrigin((env.TICKETWALE_ADMIN_ORIGIN || "").trim());
+    origin = parseOrigin((env.TICKETWALE_ADMIN_ORIGIN || "").trim());
   } catch {
     // Use the same-origin default if the configured origin is malformed.
+  }
+  try {
+    publicOrigin = parseOrigin((env.TICKETWALE_PUBLIC_ORIGIN || "").trim());
+  } catch {
+    // Public endpoints retain their same-origin default.
   }
 
   return {
     origin,
+    publicOrigin,
     superAdminIds: new Set(configuredIds(env).filter((id) => objectIdPattern.test(id))),
   };
 };

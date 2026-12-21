@@ -1,6 +1,7 @@
 const interval = 10 * 60 * 1000;
 const maxThrottleEntries = 4096;
 const attempts = new Map();
+const { normalizePhone, normalizeEmail } = require("../utils/websiteIdentity");
 
 exports.requestGuard = (config) => (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -21,9 +22,10 @@ exports.requestGuard = (config) => (req, res, next) => {
 
 exports.throttleLogin = (req, res, next) => {
     const now = Date.now();
+    const identifier = req.body.email || req.body.phone || req.body.identifier;
     const keys = [
         ["address:" + req.socket.remoteAddress, 30],
-        ["email:" + req.body.email.toLowerCase(), 6],
+        ["identifier:" + (normalizePhone(identifier) || normalizeEmail(identifier)), 6],
     ];
 
     for (const [key, entry] of attempts) {
