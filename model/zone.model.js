@@ -11,6 +11,9 @@ const ticketCategorySchema = new mongoose.Schema(
             type: String,
             default: ""
         },
+        type: String,
+        masterCategoryId: { type: mongoose.Schema.Types.ObjectId, select: false },
+        v1DraftOnly: { type: Boolean, select: false },
 
         price: {
             type: Number,
@@ -66,6 +69,7 @@ const ticketCategorySchema = new mongoose.Schema(
             default: false
         },
         seasonPass: {
+            enabled: Boolean,
             validFrom: {
                 type: Date,
                 default: null
@@ -132,6 +136,7 @@ const zoneSchema = new mongoose.Schema(
             type: [ticketCategorySchema],
             default: []
         },
+        v1Inventory: { type: mongoose.Schema.Types.Mixed, select: false },
         created_by: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "auth"

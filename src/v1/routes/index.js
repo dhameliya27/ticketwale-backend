@@ -26,11 +26,13 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
             req.websiteDelivery = websiteDelivery;
         return next();
     }, require("./publicAuth.route"), (req, res) => res.status(404).json({ message: "Endpoint not found." }));
+    router.use("/public/events", require("./publicEvents.route"));
     const groups = [
         ["/auth", require("./auth.route")],
         ["/organizers", require("./organizers.route")],
         ["/users", require("./users.route")],
         ["/master/event-categories", require("./eventCategories.route")],
+        ["/ticket-categories", require("./ticketCategories.route")],
         ["/events", require("./events.route")],
         ["/bookings", require("./bookings.route")],
         ["/customers", require("./customers.route")],
@@ -47,7 +49,10 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
             req.websiteDelivery = websiteDelivery;
         return next();
     }, express.json({ limit: "32kb", type: (req) => (req.method === "POST" || req.method === "PATCH") &&
-            req.baseUrl.endsWith("/organizers") && /^\/(?:[a-f0-9]{24}\/?)?$/i.test(req.path) && Boolean(req.is("application/json")) }), express.json({ limit: "2kb" }));
+            req.baseUrl.endsWith("/organizers") && /^\/(?:[a-f0-9]{24}\/?)?$/i.test(req.path) && Boolean(req.is("application/json")) }),
+    express.json({ limit: "48kb", type: (req) => (req.method === "POST" || req.method === "PUT") &&
+        req.baseUrl.endsWith("/events") && /^\/[a-f0-9]{24}\/zones(?:\/[a-f0-9]{24})?\/?$/i.test(req.path) && Boolean(req.is("application/json")) }),
+    express.json({ limit: "2kb" }));
     for (const [prefix, routes] of groups) {
         router.use(prefix, routes, (req, res) => res.status(404).json({ message: "Endpoint not found." }));
     }

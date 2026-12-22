@@ -89,6 +89,7 @@ const eventSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    v1ZoneDeltas: { type: mongoose.Schema.Types.Mixed, select: false },
 
     total_sold: {
       type: Number,

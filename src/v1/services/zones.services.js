@@ -4,6 +4,7 @@ const Organization = require("../../../model/organizer.model");
 const Event = require("../../../model/event.model");
 const { queryTimeout, searchFilter } = require("../utils/management");
 const workspace = require("../utils/workspace");
+const { configurationInfo } = require("./zoneManagement.services");
 const projection = {
     zoneId: 1,
     zoneName: 1,
@@ -14,6 +15,7 @@ const projection = {
     holdQuantity: 1,
     "ticketCategories._id": 1,
     "ticketCategories.name": 1,
+    "ticketCategories.type": 1,
     "ticketCategories.totalQuantity": 1,
     "ticketCategories.soldQuantity": 1,
     "ticketCategories.availableQuantity": 1,
@@ -78,6 +80,7 @@ function zoneInfo(row) {
         types: (row.ticketCategories ?? []).map((item) => ({
             id: String(item._id),
             name: item.name,
+            type: item.type ?? null,
             price: workspace.number(item.price),
             capacity: workspace.number(item.totalQuantity),
             sold: workspace.number(item.soldQuantity),
@@ -140,7 +143,6 @@ exports.listZones = async ({ params, query }, actor) => {
         if (!Array.isArray(pipeline)) {
             return pipeline;
         }
-        const summary = params ? undefined : stockSummary;
         const direction = query.sort === "oldest" ? 1 : -1;
         const [pageResult] = await Zone.aggregate([
             ...pipeline,
@@ -153,7 +155,7 @@ exports.listZones = async ({ params, query }, actor) => {
                         { $project: projection },
                     ],
                     count: [{ $count: "total" }],
-                    ...(summary ? { summary } : {}),
+                    summary: stockSummary,
                 },
             },
         ]).option({ maxTimeMS: queryTimeout });
@@ -167,7 +169,7 @@ exports.listZones = async ({ params, query }, actor) => {
                 pageSize: query.pageSize,
                 total: pageResult.count[0]?.total ?? 0,
                 coverage: workspace.coverage,
-                ...(summary ? { summary: pageResult.summary[0] ?? {} } : {}),
+                summary: pageResult.summary[0] ?? {},
             },
         };
     } catch {
@@ -184,13 +186,17 @@ exports.getZone = async ({ params, query }, actor) => {
         }
         const [zone] = await Zone.aggregate([
             ...pipeline,
-            { $project: projection },
+            { $project: { ...projection, description: 1, price: 1, main_image: 1, g_images: 1, updatedAt: 1,
+                "v1Inventory.managed": 1, "v1Inventory.neverOpened": 1, "v1Inventory.pending": 1,
+                "ticketCategories.description": 1,
+                "ticketCategories.masterCategoryId": 1, "ticketCategories.v1DraftOnly": 1 } },
             { $limit: 1 },
         ]).option({ maxTimeMS: queryTimeout });
         if (!zone) {
             return { success: false, status: 404, message: "Record not found." };
         }
-        return { success: true, status: 200, message: "Record fetched.", data: zoneInfo(zone) };
+        return { success: true, status: 200, message: "Record fetched.",
+            data: { ...zoneInfo(zone), configuration: configurationInfo(zone) } };
     } catch {
         console.error("V1 management storage error", "getZone");
         return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
