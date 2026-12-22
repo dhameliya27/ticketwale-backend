@@ -2,7 +2,6 @@ const express = require("express");
 const cookieParser = require("cookie-parser");
 const { getAuthConfig } = require("../config");
 const { DATABASE } = require("../../../common/errorMessage");
-
 exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}) => {
     const { requestGuard } = require("../middleware/adminAuth");
     const router = express.Router();
@@ -20,14 +19,13 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
             return res.status(400).json({ message: "Invalid sign-in transfer." });
         }
         return next();
-    }, require("../controller/publicAuth").redeemHandoff);
-    router.use("/public-auth", requestGuard({ ...authConfig, origin: authConfig.publicOrigin }), cookieParser(),
-        express.json({ limit: "8kb" }), (req, res, next) => {
-            req.websiteAuthConfig = authConfig;
-            if (websiteDelivery) req.websiteDelivery = websiteDelivery;
-            return next();
-        }, require("./publicAuth.route"), (req, res) => res.status(404).json({ message: "Endpoint not found." }));
-
+    }, require("../controller/publicAuth.controller").redeemHandoff);
+    router.use("/public-auth", requestGuard({ ...authConfig, origin: authConfig.publicOrigin }), cookieParser(), express.json({ limit: "8kb" }), (req, res, next) => {
+        req.websiteAuthConfig = authConfig;
+        if (websiteDelivery)
+            req.websiteDelivery = websiteDelivery;
+        return next();
+    }, require("./publicAuth.route"), (req, res) => res.status(404).json({ message: "Endpoint not found." }));
     const groups = [
         ["/auth", require("./auth.route")],
         ["/organizers", require("./organizers.route")],
@@ -43,15 +41,13 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
         ["/dashboard", require("./dashboard.route")],
         ["/analytics", require("./analytics.route")],
     ];
-    router.use(groups.map(([prefix]) => prefix), requestGuard(authConfig), cookieParser(),
-        (req, res, next) => {
-            req.organizerWritersIsolated = organizerWritersIsolated === true;
-            if (websiteDelivery) req.websiteDelivery = websiteDelivery;
-            return next();
-        },
-        express.json({ limit: "32kb", type: (req) => (req.method === "POST" || req.method === "PATCH") &&
-            req.baseUrl.endsWith("/organizers") && /^\/(?:[a-f0-9]{24}\/?)?$/i.test(req.path) && Boolean(req.is("application/json")) }),
-        express.json({ limit: "2kb" }));
+    router.use(groups.map(([prefix]) => prefix), requestGuard(authConfig), cookieParser(), (req, res, next) => {
+        req.organizerWritersIsolated = organizerWritersIsolated === true;
+        if (websiteDelivery)
+            req.websiteDelivery = websiteDelivery;
+        return next();
+    }, express.json({ limit: "32kb", type: (req) => (req.method === "POST" || req.method === "PATCH") &&
+            req.baseUrl.endsWith("/organizers") && /^\/(?:[a-f0-9]{24}\/?)?$/i.test(req.path) && Boolean(req.is("application/json")) }), express.json({ limit: "2kb" }));
     for (const [prefix, routes] of groups) {
         router.use(prefix, routes, (req, res) => res.status(404).json({ message: "Endpoint not found." }));
     }
@@ -64,6 +60,5 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
         }
         return res.status(DATABASE[0]).json({ message: DATABASE[1] });
     });
-
     app.use("/api/v1", router);
 };

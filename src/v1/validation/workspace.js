@@ -1,5 +1,4 @@
 const Joi = require("joi");
-
 const id = Joi.string().hex().length(24).lowercase();
 const day = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).custom((value, helpers) => {
     const date = new Date(value + "T00:00:00Z");
@@ -14,27 +13,28 @@ const paging = {
     q: Joi.string().trim().allow("").max(80).default(""),
     sort: Joi.string().valid("newest", "oldest").default("newest"),
 };
-
 function dateRange(schema) {
     return schema.custom((value, helpers) => {
-        if (Boolean(value.from) !== Boolean(value.to)) return helpers.message("Provide both date bounds.");
-        if (!value.from) return value;
+        if (Boolean(value.from) !== Boolean(value.to))
+            return helpers.message("Provide both date bounds.");
+        if (!value.from)
+            return value;
         const days = (Date.parse(value.to) - Date.parse(value.from)) / 86400000;
-        if (days < 0 || days > 365) return helpers.message("Date range must be ordered and at most 366 days.");
+        if (days < 0 || days > 365)
+            return helpers.message("Date range must be ordered and at most 366 days.");
         return value;
     });
 }
-
 function validate(source, schema) {
     return (req, res, next) => {
         const { value, error } = schema.validate(req[source]);
-        if (error) return res.status(400).json({ message: error.details[0].message });
+        if (error)
+            return res.status(400).json({ message: error.details[0].message });
         req.workspaceInput ??= {};
         req.workspaceInput[source] = value;
         return next();
     };
 }
-
 const scope = { organizationId: id };
 const relations = { ...scope, eventId: id, zoneId: id };
 const dates = { from: day, to: day };

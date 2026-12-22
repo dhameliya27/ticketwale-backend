@@ -18,5 +18,3 @@ exports.getZone = async (req, res) => {
         return res.status(DATABASE[0]).json({ message: DATABASE[1] });
     }
 };
-
-

@@ -1,10 +1,10 @@
 const nodemailer = require("nodemailer");
-
 function mailSettings(env) {
     const service = env.SERVICE?.trim();
     const host = env.HOST?.trim();
     const user = env.FROM_MAIL?.trim();
-    if ((!service && !host) || !user || !env.USER_PASS) return null;
+    if ((!service && !host) || !user || !env.USER_PASS)
+        return null;
     return {
         ...(service ? { service } : { host, port: 587, secure: false }),
         requireTLS: true,
@@ -16,32 +16,32 @@ function mailSettings(env) {
         disableUrlAccess: true,
     };
 }
-
 exports.availableChannels = (env = process.env) => mailSettings(env) ? ["email"] : [];
-
 async function sendMail(settings, { email, subject, text }) {
     const transporter = nodemailer.createTransport(settings);
     try {
         const sent = await transporter.sendMail({ from: settings.auth.user, to: email, subject, text });
-        if (!sent.accepted?.length) throw new Error("Email was rejected.");
-    } finally {
+        if (!sent.accepted?.length)
+            throw new Error("Email was rejected.");
+    }
+    finally {
         transporter.close();
     }
 }
-
 exports.deliverOtp = async ({ channel, destination, code }, env = process.env) => {
     const settings = mailSettings(env);
-    if (channel !== "email" || !settings) throw new Error("Email delivery is unavailable.");
+    if (channel !== "email" || !settings)
+        throw new Error("Email delivery is unavailable.");
     await sendMail(settings, {
         email: destination,
         subject: "Your Ticketwale verification code",
         text: `Your Ticketwale verification code is ${code}. It expires in 10 minutes. If you did not request it, ignore this message.`,
     });
 };
-
 exports.sendOrganizerActivation = async ({ email, name }, env = process.env) => {
     const settings = mailSettings(env);
-    if (!settings) return { status: "unconfigured" };
+    if (!settings)
+        return { status: "unconfigured" };
     try {
         await sendMail(settings, {
             email,

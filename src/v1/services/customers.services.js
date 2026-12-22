@@ -1,72 +1,179 @@
+const { queryTimeout } = require("../utils/management");
+const errorMessage = require("../../../common/errorMessage");
 const Booking = require("../../../model/booking.model");
 const Ticket = require("../../../model/ticket.model");
-const { storageFailure } = require("../utils/management");
-const w = require("../utils/workspace");
-const c = require("../utils/commerce");
-
+const workspace = require("../utils/workspace");
+const commerce = require("../utils/commerce");
 const projection = { customer: 1, bookings: 1, tickets: 1, lastBookingAt: 1 };
-const customerInfo = (row) => ({ ...w.party(row.customer), bookings: row.bookings, tickets: row.tickets, lastBookingAt: row.lastBookingAt ?? null });
+const customerInfo = (row) => ({ ...workspace.party(row.customer), bookings: row.bookings, tickets: row.tickets, lastBookingAt: row.lastBookingAt ?? null });
 
 function customerStages(query, organizationId, id) {
-    const bookingMatch = id ? { buyer: w.objectId(id) } : {};
-    const ticketMatch = id ? { authId: w.objectId(id) } : {};
+    const bookingMatch = id ? { buyer: workspace.objectId(id) } : {};
+    const ticketMatch = id ? { authId: workspace.objectId(id) } : {};
     // Search by an authorized parent display reference, never by hidden contact fields.
     return [
-        ...c.bookingStages(query, organizationId, bookingMatch),
+        ...commerce.bookingStages(query, organizationId, bookingMatch),
         { $project: { customer: 1, bookings: { $literal: 1 }, tickets: { $literal: 0 }, lastBookingAt: "$createdAt" } },
         { $unionWith: { coll: Ticket.collection.name, pipeline: [
-            ...c.ticketStages(query, organizationId, ticketMatch),
-            { $project: { customer: 1, bookings: { $literal: 0 }, tickets: { $literal: 1 } } },
-        ] } },
+                    ...commerce.ticketStages(query, organizationId, ticketMatch),
+                    { $project: { customer: 1, bookings: { $literal: 0 }, tickets: { $literal: 1 } } },
+                ] } },
         { $group: { _id: "$customer._id", customer: { $first: "$customer" }, bookings: { $sum: "$bookings" },
-            tickets: { $sum: "$tickets" }, lastBookingAt: { $max: "$lastBookingAt" } } },
+                tickets: { $sum: "$tickets" }, lastBookingAt: { $max: "$lastBookingAt" } } },
         { $set: { createdAt: "$lastBookingAt" } },
     ];
 }
 
 exports.listCustomers = async ({ query }, actor) => {
     try {
-        const scope = w.scope(actor, query.organizationId);
-        if (scope.success === false) return scope;
-        return await w.result(Booking, customerStages(query, scope.organizationId), projection, query, customerInfo);
+        const scope = workspace.scope(actor, query.organizationId);
+        if (scope.success === false) {
+            return scope;
+        }
+        const direction = query.sort === "oldest" ? 1 : -1;
+        const [pageResult] = await Booking.aggregate([
+            ...customerStages(query, scope.organizationId),
+            {
+                $facet: {
+                    items: [
+                        { $sort: { createdAt: direction, _id: direction } },
+                        { $skip: (query.page - 1) * query.pageSize },
+                        { $limit: query.pageSize },
+                        { $project: projection },
+                    ],
+                    count: [{ $count: "total" }],
+                },
+            },
+        ]).option({ maxTimeMS: queryTimeout });
+        return {
+            success: true,
+            status: 200,
+            message: "Records fetched.",
+            data: {
+                items: pageResult.items.map(customerInfo),
+                page: query.page,
+                pageSize: query.pageSize,
+                total: pageResult.count[0]?.total ?? 0,
+                coverage: workspace.coverage,
+            },
+        };
     } catch {
-        return storageFailure("listCustomers");
+        console.error("V1 management storage error", "listCustomers");
+        return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
 };
 
 exports.getCustomer = async ({ params, query }, actor) => {
     try {
-        const scope = w.scope(actor, query.organizationId);
-        if (scope.success === false) return scope;
-        return await w.detail(Booking, customerStages({}, scope.organizationId, params.id), projection, customerInfo);
+        const scope = workspace.scope(actor, query.organizationId);
+        if (scope.success === false) {
+            return scope;
+        }
+        const [record] = await Booking.aggregate([
+            ...customerStages({}, scope.organizationId, params.id),
+            { $project: projection },
+            { $limit: 1 },
+        ]).option({ maxTimeMS: queryTimeout });
+        if (!record) {
+            return { success: false, status: 404, message: "Record not found." };
+        }
+        return { success: true, status: 200, message: "Record fetched.", data: customerInfo(record) };
     } catch {
-        return storageFailure("getCustomer");
+        console.error("V1 management storage error", "getCustomer");
+        return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
 };
 
 exports.listCustomerBookings = async ({ params, query }, actor) => {
     try {
-        const scope = w.scope(actor, query.organizationId);
-        if (scope.success === false) return scope;
-        const customer = await w.detail(Booking, customerStages({}, scope.organizationId, params.id), projection, customerInfo);
-        if (!customer.success) return customer;
-        return await w.result(Booking, [
-            ...c.bookingStages(query, scope.organizationId, { buyer: w.objectId(params.id) }), ...c.snapshotStages,
-        ], c.bookingProjection, query, c.bookingInfo);
+        const scope = workspace.scope(actor, query.organizationId);
+        if (scope.success === false) {
+            return scope;
+        }
+        const [customer] = await Booking.aggregate([
+            ...customerStages({}, scope.organizationId, params.id),
+            { $project: projection },
+            { $limit: 1 },
+        ]).option({ maxTimeMS: queryTimeout });
+        if (!customer) {
+            return { success: false, status: 404, message: "Record not found." };
+        }
+        const direction = query.sort === "oldest" ? 1 : -1;
+        const [pageResult] = await Booking.aggregate([
+            ...commerce.bookingStages(query, scope.organizationId, { buyer: workspace.objectId(params.id) }), ...commerce.snapshotStages,
+            {
+                $facet: {
+                    items: [
+                        { $sort: { createdAt: direction, _id: direction } },
+                        { $skip: (query.page - 1) * query.pageSize },
+                        { $limit: query.pageSize },
+                        { $project: commerce.bookingProjection },
+                    ],
+                    count: [{ $count: "total" }],
+                },
+            },
+        ]).option({ maxTimeMS: queryTimeout });
+        return {
+            success: true,
+            status: 200,
+            message: "Records fetched.",
+            data: {
+                items: pageResult.items.map(commerce.bookingInfo),
+                page: query.page,
+                pageSize: query.pageSize,
+                total: pageResult.count[0]?.total ?? 0,
+                coverage: workspace.coverage,
+            },
+        };
     } catch {
-        return storageFailure("listCustomerBookings");
+        console.error("V1 management storage error", "listCustomerBookings");
+        return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
 };
 
 exports.listCustomerTickets = async ({ params, query }, actor) => {
     try {
-        const scope = w.scope(actor, query.organizationId);
-        if (scope.success === false) return scope;
-        const customer = await w.detail(Booking, customerStages({}, scope.organizationId, params.id), projection, customerInfo);
-        if (!customer.success) return customer;
-        return await w.result(Ticket, c.ticketStages(query, scope.organizationId, { authId: w.objectId(params.id) }),
-            c.ticketProjection, query, c.ticketInfo);
+        const scope = workspace.scope(actor, query.organizationId);
+        if (scope.success === false) {
+            return scope;
+        }
+        const [customer] = await Booking.aggregate([
+            ...customerStages({}, scope.organizationId, params.id),
+            { $project: projection },
+            { $limit: 1 },
+        ]).option({ maxTimeMS: queryTimeout });
+        if (!customer) {
+            return { success: false, status: 404, message: "Record not found." };
+        }
+        const direction = query.sort === "oldest" ? 1 : -1;
+        const [pageResult] = await Ticket.aggregate([
+            ...commerce.ticketStages(query, scope.organizationId, { authId: workspace.objectId(params.id) }),
+            {
+                $facet: {
+                    items: [
+                        { $sort: { createdAt: direction, _id: direction } },
+                        { $skip: (query.page - 1) * query.pageSize },
+                        { $limit: query.pageSize },
+                        { $project: commerce.ticketProjection },
+                    ],
+                    count: [{ $count: "total" }],
+                },
+            },
+        ]).option({ maxTimeMS: queryTimeout });
+        return {
+            success: true,
+            status: 200,
+            message: "Records fetched.",
+            data: {
+                items: pageResult.items.map(commerce.ticketInfo),
+                page: query.page,
+                pageSize: query.pageSize,
+                total: pageResult.count[0]?.total ?? 0,
+                coverage: workspace.coverage,
+            },
+        };
     } catch {
-        return storageFailure("listCustomerTickets");
+        console.error("V1 management storage error", "listCustomerTickets");
+        return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
 };

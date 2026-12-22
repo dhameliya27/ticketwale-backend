@@ -1,6 +1,5 @@
 const Joi = require("joi");
 const { normalizePhone } = require("../utils/websiteIdentity");
-
 const role = Joi.string().valid("user", "organizer").required();
 const flow = Joi.string().valid("registration", "recovery").required();
 const channel = Joi.string().valid("email");
@@ -15,7 +14,6 @@ const registration = {
     channel,
 };
 const password = Joi.string().min(8).max(72, "utf8").required();
-
 function validate(schema, field = "body") {
     return (req, res, next) => {
         if (field === "body" && !req.is("application/json")) {
@@ -30,7 +28,6 @@ function validate(schema, field = "body") {
         return next();
     };
 }
-
 exports.user = validate(Joi.object(registration).required());
 exports.organizer = validate(Joi.object({ ...registration, description: Joi.string().trim().min(3).max(1200).required() }).required());
 exports.state = validate(Joi.object({ role, flow }).required(), "query");
