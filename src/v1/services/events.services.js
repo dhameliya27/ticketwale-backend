@@ -3,6 +3,7 @@ const { Types } = require("mongoose");
 const { withOrganizerWrite } = require("../utils/organizerOperations");
 const Event = require("../../../model/event.model");
 const Organization = require("../../../model/organizer.model");
+const Zone = require("../../../model/zone.model");
 const Category = require("../models/eventCategory");
 const { EVENT_STATUS } = require("../constants/events");
 const { WEBSITE_ROLES } = require("../constants/roles");
@@ -10,7 +11,7 @@ const { reserveCategory, releaseCategory, } = require("../utils/eventCategories"
 const { EventImageError, prepareImages, writeImages, removeImages, } = require("../utils/eventImages");
 const { queryTimeout, searchFilter } = require("../utils/management");
 const notFound = () => ({ success: false, status: 404, message: "Event not found." });
-const organizerScope = (user) => user.role === WEBSITE_ROLES.ORGANIZER ? user.organization.id : undefined;
+const organizerScope = (user) => user.role === WEBSITE_ROLES.ORGANIZER ? user.organization?.id : undefined;
 const asId = (id) => new Types.ObjectId(id);
 const scope = (organizationId) => organizationId ? { organizer: asId(organizationId) } : {};
 const relations = [
@@ -38,6 +39,19 @@ const eventSummary = (total, rows = []) => ({
     draft: rows.find((row) => row._id === EVENT_STATUS.DRAFT)?.total ?? 0,
     published: rows.find((row) => row._id === EVENT_STATUS.PUBLISHED)?.total ?? 0,
 });
+const zoneTotals = { $lookup: {
+    from: Zone.collection.name, localField: "_id", foreignField: "eventId", as: "inventory",
+    let: { organization: "$organizer" },
+    pipeline: [
+        { $match: { $expr: { $eq: ["$orgId", "$$organization"] } } },
+        { $group: { _id: null, zones: { $sum: 1 },
+            capacity: { $sum: "$totalCapacity" }, sold: { $sum: "$soldSeats" }, available: { $sum: "$availableSeats" },
+            incomplete: { $sum: { $cond: [{ $and: [
+                { $isNumber: "$totalCapacity" }, { $isNumber: "$soldSeats" }, { $isNumber: "$availableSeats" },
+            ] }, 0, 1] } },
+        } },
+    ],
+} };
 
 function eventInfo(row) {
     return {
@@ -61,6 +75,9 @@ function eventInfo(row) {
         bookingEndsAt: row.booking_end,
         status: row.status ?? null,
         refundPolicy: row.refund_policy ?? null,
+        inventory: row.inventory?.[0] && row.inventory[0].incomplete === 0 ? {
+            capacity: row.inventory[0].capacity, sold: row.inventory[0].sold, available: row.inventory[0].available,
+        } : null,
     };
 }
 
@@ -68,6 +85,7 @@ async function findEvent(id, organizationId) {
     const [row] = await Event.aggregate([
         { $match: { _id: asId(id), ...scope(organizationId) } },
         ...relations,
+        zoneTotals,
     ]).option({ maxTimeMS: queryTimeout });
     return row;
 }
@@ -80,6 +98,7 @@ exports.getAllEvents = async (query, user) => {
         }
         const filter = {
             ...scope(own ?? query.organizationId),
+            ...(user.delegated?.events && { _id: { $in: user.delegated.events.map(event => asId(event.id)) } }),
             ...(query.status ? { status: query.status } : {}),
         };
         if (query.categoryId) {
@@ -123,12 +142,13 @@ exports.getAllEvents = async (query, user) => {
         ];
         const [pageResult] = await Event.aggregate([
             ...stages,
-            { $sort: { _id: -1 } },
+            { $sort: { _id: query.sort === "oldest" ? 1 : -1 } },
             {
                 $facet: {
                     rows: [
                         { $skip: (query.page - 1) * query.pageSize },
                         { $limit: query.pageSize },
+                        zoneTotals,
                         { $project: { __v: 0 } },
                     ],
                     count: [{ $count: "total" }],

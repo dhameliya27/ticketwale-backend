@@ -19,5 +19,7 @@ router.post("/login", (req, res, next) => {
 }, throttleLogin, auth.login);
 router.get("/currentUser", validateSession, auth.getCurrentUser);
 router.delete("/session", validateSession, auth.logout);
+router.use("/checkout", require("./websiteCheckout.route"));
+router.use("/account", require("./websiteAccount.route"));
 router.use(require("./publicVerification.route"));
 module.exports = router;

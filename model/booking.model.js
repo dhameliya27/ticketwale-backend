@@ -8,7 +8,7 @@ const bookingSchema = new mongoose.Schema(
         },
         buyer: {
             type: mongoose.Schema.Types.ObjectId,
-            ref: "user",
+            ref: "users",
             required: true,
         },
         event: {
@@ -66,6 +66,8 @@ const bookingSchema = new mongoose.Schema(
         },
         eventDate: { type: Date },
         expiresAt: Date,
+        checkout: { type: mongoose.Schema.Types.Mixed, select: false },
+        ticketProcessingStatus: String,
         ticketToken: {
             type: String,
             unique: true,
@@ -82,5 +84,7 @@ bookingSchema.index({ organizer: 1, buyer:1, event:1, zone:1 });
 bookingSchema.index({ ticketToken: 1 });
 bookingSchema.index({ booking_code: 1 });
 bookingSchema.index({ paymentStatus: 1 });
+bookingSchema.index({ "checkout.version": 1, paymentStatus: 1, expiresAt: 1 });
+bookingSchema.index({ orderId: 1 });
 
 module.exports = mongoose.model("Booking", bookingSchema);

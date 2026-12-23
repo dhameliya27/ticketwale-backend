@@ -20,7 +20,7 @@ exports.verifyUser = async (req, res, next) => {
         try {
             const decoded = jwt.verify(Token, process.env.USER_AUTH_TOKEN);
             const decryptUid = await decrypt(decoded.data);
-            const data = await Auth.findOne({ authId: decryptUid, tokens: { $elemMatch: { token: Token } } });
+            const data = await Auth.findOne({ authId: decryptUid, role: { $ne: "website_staff" }, tokens: { $elemMatch: { token: Token } } });
             
             if (data) {
                 const decryptToken = data.tokens.filter((v) => v.token == Token)[0]["token"];       

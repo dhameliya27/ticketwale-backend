@@ -4,11 +4,51 @@ const Assignment = require("../../../model/assignevent.model");
 const Auth = require("../../../model/auth.model");
 const Event = require("../../../model/event.model");
 const Organization = require("../../../model/organizer.model");
+const { Types } = require("mongoose");
+const { createHash } = require("node:crypto");
 const { queryTimeout, searchFilter, findOrganizer } = require("../utils/management");
 const { isActiveAccount } = require("../constants/organizerStatus");
 const workspace = require("../utils/workspace");
 const commerce = require("../utils/commerce");
 const staffRoles = ["staff", "getStaff"];
+const missingAssignment = { success: false, status: 404, message: "Event or gate staff member not found." };
+
+exports.createAssignment = async ({ params, query, body }, actor, principal) => {
+    try {
+        const access = workspace.scope(actor, query.organizationId);
+        if (access.success === false) return access;
+        const event = await workspace.scopedEvent(params.id, access.organizationId);
+        if (!event) return missingAssignment;
+        const organization = await Organization.findById(event.organizer).select("authId").maxTimeMS(queryTimeout).lean();
+        if (!organization?.authId) return missingAssignment;
+        const staff = await Auth.findOne({ _id: body.staffId, organization_id: event.organizer, org_id: organization.authId,
+            role: { $in: staffRoles } }).select("is_status status").maxTimeMS(queryTimeout).lean();
+        if (!staff || !isActiveAccount(staff)) return missingAssignment;
+        const existing = await Assignment.findOne({ event_id: event._id, user_id: staff._id }).select("_id").maxTimeMS(queryTimeout).lean();
+        if (existing) return { success: true, status: 200, data: { id: String(existing._id) } };
+        const _id = new Types.ObjectId(createHash("sha256").update("gate:" + event._id + ":" + staff._id).digest("hex").slice(0, 24));
+        await Assignment.updateOne({ _id, event_id: event._id, user_id: staff._id }, {
+            $setOnInsert: { event_id: event._id, user_id: staff._id, assign_by: principal },
+        }, { upsert: true });
+        return { success: true, status: 201, data: { id: String(_id) } };
+    } catch { return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] }; }
+};
+
+exports.removeAssignment = async ({ params, query }, actor) => {
+    try {
+        const access = workspace.scope(actor, query.organizationId);
+        if (access.success === false) return access;
+        const event = await workspace.scopedEvent(params.id, access.organizationId);
+        if (!event) return missingAssignment;
+        const row = await Assignment.findOne({ _id: params.assignmentId, event_id: event._id }).maxTimeMS(queryTimeout).lean();
+        if (!row) return missingAssignment;
+        const organization = await Organization.findById(event.organizer).select("authId").maxTimeMS(queryTimeout).lean();
+        if (!organization?.authId || !await Auth.exists({ _id: row.user_id, role: { $in: staffRoles },
+            organization_id: event.organizer, org_id: organization.authId })) return missingAssignment;
+        await Assignment.deleteMany({ event_id: event._id, user_id: row.user_id });
+        return { success: true, status: 200, data: { id: params.assignmentId } };
+    } catch { return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] }; }
+};
 
 exports.listCheckIns = async ({ query }, actor) => {
     try {
@@ -158,4 +198,14 @@ exports.listStaff = async ({ params, query }, actor) => {
         console.error("V1 management storage error", "listStaff");
         return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
+};
+
+exports.listEventStaff = async ({ params, query }, actor) => {
+    try {
+        const access = workspace.scope(actor, query.organizationId);
+        if (access.success === false) return access;
+        const event = await workspace.scopedEvent(params.id, access.organizationId);
+        if (!event) return missingAssignment;
+        return await exports.listStaff({ params: { id: String(event.organizer) }, query }, actor);
+    } catch { return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] }; }
 };

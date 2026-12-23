@@ -60,6 +60,7 @@ exports.snapshotStages = [
                     input: { $cond: [{ $isArray: "$zoneCategory" }, "$zoneCategory", []] },
                     as: "item",
                     in: { categoryId: { $convert: { input: "$$item.id", to: "objectId", onError: null, onNull: null } },
+                        personsPerTicket: "$$item.personsPerTicket", price: "$$item.price",
                         quantity: { $cond: [
                                 { $and: [{ $isNumber: "$$item.quantity" }, { $gt: ["$$item.quantity", 0] }, { $lte: ["$$item.quantity", Number.MAX_SAFE_INTEGER] }] },
                                 "$$item.quantity", null,
@@ -77,7 +78,8 @@ exports.snapshotStages = [
 ];
 const common = { createdAt: 1, customer: 1, "orgRow.name": 1, "eventRow.name": 1, "zoneRow.zoneName": 1 };
 exports.bookingProjection = { ...common, booking_code: 1, buyer: 1, event: 1, zone: 1, organizer: 1, bookingStatus: 1,
-    paymentStatus: 1, eventDate: 1, orderLines: 1, orderQuantity: 1, "zoneRow.ticketCategories": 1 };
+    paymentStatus: 1, eventDate: 1, orderLines: 1, orderQuantity: 1, "zoneRow.ticketCategories": 1,
+    totalAmount: 1, subtotal: 1, tax: 1, convenienceFee: 1, discount: 1, paymentMethod: 1, "checkout.currency": 1 };
 exports.ticketProjection = { ...common, ticket_number: 1, eventId: 1, zoneId: 1, zoneCateId: 1, organizer: 1, bookId: 1,
     "bookingRow.booking_code": 1, "zoneRow.ticketCategories": 1, "orgRow.authId": 1,
     status: 1, isFree: 1, scanStatus: 1, scannedAt: 1, pareteTicketId: 1, operator: 1 };
@@ -86,17 +88,23 @@ function category(row, categoryId) {
         return null;
     return row.zoneRow.ticketCategories?.find((item) => String(item._id) === String(categoryId))?.name ?? null;
 }
-exports.bookingInfo = (row) => ({
+exports.bookingInfo = (row, actor) => {
+    const finance = !actor?.delegated || actor.delegated.permissions.includes("finance.view");
+    return ({
     id: String(row._id), reference: row.booking_code ?? null, customer: w.party(row.customer),
     eventId: String(row.event), zoneId: String(row.zone), organizationId: String(row.organizer),
     event: row.eventRow.name, zone: row.zoneRow.zoneName, organization: row.orgRow.name,
     createdAt: row.createdAt ?? null, eventDate: row.eventDate ?? null, quantity: w.number(row.orderQuantity),
     bookingStatus: row.bookingStatus ?? null, paymentStatus: row.paymentStatus ?? null,
-    amount: null, currency: null,
+    amount: finance ? w.number(row.totalAmount) : null,
+    currency: finance ? row.checkout?.currency ?? (row.paymentMethod === "razorpay" ? "INR" : null) : null,
+    ...(finance && { subtotal: w.number(row.subtotal), tax: w.number(row.tax), fees: w.number(row.convenienceFee), discount: w.number(row.discount) }),
     lines: row.orderLines.map((line) => ({
         categoryId: w.reference(line.categoryId), category: category(row, line.categoryId), quantity: w.number(line.quantity),
+        personsPerTicket: w.number(line.personsPerTicket), price: finance ? w.number(line.price) : null,
     })),
-});
+    });
+};
 exports.ticketInfo = (row) => {
     const relatedOperator = row.operator && String(row.operator.organization_id) === String(row.organizer) &&
         (String(row.operator._id) === String(row.orgRow.authId) || String(row.operator.org_id) === String(row.orgRow.authId));

@@ -137,6 +137,7 @@ const zoneSchema = new mongoose.Schema(
             default: []
         },
         v1Inventory: { type: mongoose.Schema.Types.Mixed, select: false },
+        bookingReservations: { type: mongoose.Schema.Types.Mixed, select: false },
         created_by: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "auth"

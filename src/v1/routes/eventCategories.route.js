@@ -1,9 +1,9 @@
 const router = require("express").Router();
 const categories = require("../controller/eventCategories.controller");
 const validation = require("../validation/events");
-const { requireWebsiteRole } = require("../middleware/websiteAccess");
+const { requireWebsiteRole, requireWebsitePermission } = require("../middleware/websiteAccess");
 const { WEBSITE_ROLES } = require("../constants/roles");
-const readAccess = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN, WEBSITE_ROLES.ORGANIZER);
+const readAccess = requireWebsitePermission(["events.view", "events.create", "events.edit"], () => true);
 const manage = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN);
 router.get("/", readAccess, validation.categoryList, categories.getEventCategories);
 router.get("/:id", readAccess, validation.id, categories.getEventCategoryById);

@@ -1,7 +1,5 @@
-const mongoose = require("mongoose");
 const Event = require("../model/event.model");
 const Zone = require("../model/zone.model");
-const Book = require("../model/booking.model");
 
 const validateBooking = async (eventId) => {
     const event = await Event.findById(eventId);
@@ -137,51 +135,9 @@ const confirmSeats = async (event, items) => {
     await event.save();
 }
 
-const bookingExpire = async (bookId, eventId, userId) => {
-    try {
-        const findBooking = await Book.findById(bookId);
-        const findEvent = await Event.findById(eventId);
-        const findZone = await Zone.findById(findBooking?.zone);
-
-        const zoneQty = findBooking?.zoneCategory?.reduce((final, item) => final + Number(item.quantity), 0);
-        if (!["paid", "failed"].includes(findBooking)) {
-            for (const cate of findBooking?.zoneCategory || []) {
-                const updatedZone = await Zone.findOneAndUpdate(
-                    {
-                        _id: findBooking?.zone,
-                        eventId: eventId,
-                        ticketCategories: {
-                            $elemMatch: { _id: cate.id, }
-                        }
-                    },
-                    {
-                        $inc: {
-                            "ticketCategories.$.availableQuantity": cate?.quantity,
-                            "ticketCategories.$.holdQuantity": -cate?.quantity
-                        }
-                    },
-                    {
-                        new: true
-                    }
-                );
-            }
-            const updateZonr = await Zone.findByIdAndUpdate(
-                findBooking?.zone,
-                {
-                    $inc: {
-                        "availableSeats": zoneQty,
-                        "holdQuantity": -zoneQty
-                    }
-                }
-            )
-            const deleteBook = await Book.findByIdAndDelete(bookId);
-            console.log(":::deleteBook:::",deleteBook)
-        }
-    } catch (error) {
-        console.log("::::error:::", error);
-    }
-}
-
+const bookingExpire = async bookId => {
+    await require("../src/services/bookingPayments.services").expireBooking(bookId);
+};
 
 module.exports = {
     validateBooking,

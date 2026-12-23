@@ -149,6 +149,7 @@ async function summary({ query }, actor, section) {
                                     { $gte: ["$start_date", now] },
                                 ],
                             }),
+                            completed: count({ $and: [{ $eq: ["$status", "published"] }, { $eq: [{ $type: "$end_date" }, "date"] }, { $lt: ["$end_date", now] }] }),
                             ongoing: count({
                                 $and: [
                                     { $eq: ["$status", "published"] },
@@ -181,9 +182,23 @@ async function summary({ query }, actor, section) {
                         totals: [bookingGroup(null)],
                         customers: [
                             { $match: { paymentStatus: "paid" } },
-                            { $group: { _id: "$buyer" } },
-                            { $count: "count" },
+                            { $group: { _id: "$buyer", orders: { $sum: 1 } } },
+                            { $group: { _id: null, count: { $sum: 1 }, repeat: { $sum: { $cond: [{ $gt: ["$orders", 1] }, 1, 0] } } } },
                         ],
+                        zoneSales: section === "bookings" || section === "events" ? [
+                            { $match: { paymentStatus: "paid", orderQuantity: { $type: "number" } } },
+                            { $group: { _id: "$zone", name: { $first: "$zoneRow.zoneName" }, units: { $sum: "$orderQuantity" } } },
+                            { $sort: { units: -1, _id: 1 } }, { $limit: 20 },
+                        ] : [{ $match: { _id: { $exists: false } } }],
+                        categorySales: section === "bookings" || section === "events" ? [
+                            { $match: { paymentStatus: "paid", orderQuantity: { $type: "number" } } },
+                            { $unwind: "$orderLines" },
+                            { $set: { category: { $first: { $filter: { input: "$zoneRow.ticketCategories",
+                                as: "category", cond: { $eq: ["$$category._id", "$orderLines.categoryId"] } } } } } },
+                            { $group: { _id: "$orderLines.categoryId", name: { $first: "$category.name" },
+                                zone: { $first: "$zoneRow.zoneName" }, units: { $sum: "$orderLines.quantity" } } },
+                            { $sort: { units: -1, _id: 1 } }, { $limit: 20 },
+                        ] : [{ $match: { _id: { $exists: false } } }],
                         trend: query.from && section === "customers"
                             ? [
                                 { $match: { paymentStatus: "paid" } },
@@ -245,7 +260,7 @@ async function summary({ query }, actor, section) {
                 }
                 : {}),
             ...(needed.events
-                ? Object.fromEntries(["events", "published", "draft", "upcoming", "ongoing"].map((key) => [
+                ? Object.fromEntries(["events", "published", "draft", "upcoming", "ongoing", "completed"].map((key) => [
                     key,
                     zero(events?.totals[0], key),
                 ]))
@@ -254,6 +269,10 @@ async function summary({ query }, actor, section) {
                 ? {
                     ...bookingSummary(bookings?.totals[0]),
                     uniqueCustomers: zero(bookings?.customers[0], "count"),
+                    returningCustomers: zero(bookings?.customers[0], "repeat"),
+                    ...(section === "bookings" || section === "events" ? {
+                        zoneSales: bookings?.zoneSales ?? [], categorySales: bookings?.categorySales ?? [],
+                    } : {}),
                 }
                 : {}),
             ...(section === "business"

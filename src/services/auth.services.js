@@ -79,7 +79,7 @@ const userService = {
         let obj = {};
         try {
             const { email, password } = body;
-            const checkEmail = await Auth.findOne({ email: email });
+            const checkEmail = await Auth.findOne({ email: email, role: { $ne: "website_staff" } });
             if (checkEmail == null) {
                 obj = {
                     success: false,
@@ -163,7 +163,7 @@ const userService = {
     updateAuth: async (params, body, auth) => {
         let obj = {};
         try {
-            const findUser = await Auth.findById({ _id: params.id })
+            const findUser = await Auth.findOne({ _id: params.id, role: { $ne: "website_staff" } })
             if (findUser == null) {
                 obj = {
                     success: false,
@@ -177,7 +177,7 @@ const userService = {
                     { $set: { ...body, updated_by: auth._id } },
                     { new: true }
                 );
-                const findNewUser = await Auth.findById({ _id: params.id }).select(" -password -tokens ").lean()
+                const findNewUser = await Auth.findOne({ _id: params.id, role: { $ne: "website_staff" } }).select(" -password -tokens ").lean()
                 obj = {
                     success: true,
                     status: 200,
@@ -382,7 +382,7 @@ const userService = {
     changeUserPassword: async (params, body, auth) => {
         let obj = {};
         try {
-            const findUser = await Auth.findById({ _id: params.id })
+            const findUser = await Auth.findOne({ _id: params.id, role: { $ne: "website_staff" } })
             const password = body.new_password
 
             if (findUser == null) {
@@ -479,7 +479,7 @@ const userService = {
         let obj = {};
         try {
             const id = params.id
-            const showData = await Auth.findById({ _id: id })
+            const showData = await Auth.findOne({ _id: id, role: { $ne: "website_staff" } })
 
             if (showData == null) {
                 obj = {
@@ -513,13 +513,13 @@ const userService = {
     getAllUserAuth: async (query, auth) => {
         let obj = {};
         try {
-            const queryObj = {}
+            const queryObj = { role: { $ne: "website_staff" } }
             const limit = query?.limit || 10
             const page = query?.page || 1
             const skip = (page - 1) * limit;
 
             if (query?.role) {
-                queryObj["role"] = { $in: query?.role }
+                queryObj["role"] = { $in: query?.role, $ne: "website_staff" }
             }
             if (query?.is_status) {
                 queryObj["is_status"] = query?.is_status
@@ -560,7 +560,7 @@ const userService = {
         let obj = {};
         try {
             const id = params.id
-            const showData = await Auth.findById({ _id: id })
+            const showData = await Auth.findOne({ _id: id, role: { $ne: "website_staff" } })
 
             if (showData == null) {
                 obj = {
@@ -572,7 +572,7 @@ const userService = {
             } else {
                 const checkPass = await bcrypt.compare(body.password, auth.password);
                 if (checkPass == true) {
-                    await Auth.deleteOne({ _id: id })
+                    await Auth.deleteOne({ _id: id, role: { $ne: "website_staff" } })
                     obj = {
                         success: true,
                         status: 200,

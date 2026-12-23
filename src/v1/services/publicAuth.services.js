@@ -117,7 +117,7 @@ exports.login = async ({ context, identifier, password }, previousToken, config)
     }
 };
 
-exports.getCurrentUser = async (token) => {
+exports.getAuthenticatedUser = async (token) => {
     try {
         const session = sessions.read(token);
         if (!session || !/^user:[a-f0-9]{24}$/.test(session.principalId)) {
@@ -132,11 +132,17 @@ exports.getCurrentUser = async (token) => {
             sessions.revoke(token);
             return { success: false, status: 401, message: "Sign in to continue." };
         }
-        return { success: true, status: 200, message: "User fetched.", data: exports.userIdentity(user) };
+        return { success: true, status: 200, message: "User fetched.", data: exports.userIdentity(user),
+            account: { id: String(user._id), name: user.name, email: user.email, phone: user.phone ?? null } };
     } catch {
         console.error("V1 management storage error", "publicCurrentUser");
         return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };
     }
+};
+
+exports.getCurrentUser = async (token) => {
+    const { account, ...result } = await exports.getAuthenticatedUser(token);
+    return result;
 };
 
 exports.logout = (token) => {

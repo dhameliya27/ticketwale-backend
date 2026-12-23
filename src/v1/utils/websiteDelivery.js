@@ -17,6 +17,11 @@ function mailSettings(env) {
     };
 }
 exports.availableChannels = (env = process.env) => mailSettings(env) ? ["email"] : [];
+exports.sendWorkspaceNotification = async (message, env = process.env) => {
+    const settings = mailSettings(env);
+    if (!settings) throw new Error("Email delivery is unavailable.");
+    await sendMail(settings, message);
+};
 async function sendMail(settings, { email, subject, text }) {
     const transporter = nodemailer.createTransport(settings);
     try {
@@ -47,6 +52,20 @@ exports.sendOrganizerActivation = async ({ email, name }, env = process.env) => 
             email,
             subject: "Your Ticketwale Organizer Account is Active",
             text: `Hello ${name},\n\nYour Ticketwale organizer account has been approved and activated. Sign in with your verified email address and password. You can also use the mobile number linked to your account if it is unique.\n\nWelcome to Ticketwale.`,
+        });
+        return { status: "sent" };
+    } catch {
+        return { status: "failed" };
+    }
+};
+exports.sendBookingConfirmation = async ({ email, reference, eventName }, env = process.env) => {
+    const settings = mailSettings(env);
+    if (!settings || !email) return { status: "unconfigured" };
+    try {
+        await sendMail(settings, {
+            email,
+            subject: "Your Ticketwale booking is confirmed",
+            text: `Your booking ${reference} for ${eventName} is confirmed. Sign in to Ticketwale to find your booking and tickets.`,
         });
         return { status: "sent" };
     } catch {

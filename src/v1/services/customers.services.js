@@ -1,4 +1,4 @@
-const { queryTimeout } = require("../utils/management");
+const { queryTimeout, searchFilter } = require("../utils/management");
 const errorMessage = require("../../../common/errorMessage");
 const Booking = require("../../../model/booking.model");
 const Ticket = require("../../../model/ticket.model");
@@ -10,12 +10,14 @@ const customerInfo = (row) => ({ ...workspace.party(row.customer), bookings: row
 function customerStages(query, organizationId, id) {
     const bookingMatch = id ? { buyer: workspace.objectId(id) } : {};
     const ticketMatch = id ? { authId: workspace.objectId(id) } : {};
-    // Search by an authorized parent display reference, never by hidden contact fields.
+    const unsearched = { ...query, q: undefined };
+    // Search linked names and parent references within the authorized relationships. Contact values stay masked.
+    const matched = { $match: searchFilter(query.q, ["customer.name", "booking_code", "ticket_number", "bookingRow.booking_code", "eventRow.name"]) };
     return [
-        ...commerce.bookingStages(query, organizationId, bookingMatch),
+        ...commerce.bookingStages(unsearched, organizationId, bookingMatch), matched,
         { $project: { customer: 1, bookings: { $literal: 1 }, tickets: { $literal: 0 }, lastBookingAt: "$createdAt" } },
         { $unionWith: { coll: Ticket.collection.name, pipeline: [
-                    ...commerce.ticketStages(query, organizationId, ticketMatch),
+                    ...commerce.ticketStages(unsearched, organizationId, ticketMatch), matched,
                     { $project: { customer: 1, bookings: { $literal: 0 }, tickets: { $literal: 1 } } },
                 ] } },
         { $group: { _id: "$customer._id", customer: { $first: "$customer" }, bookings: { $sum: "$bookings" },
@@ -118,7 +120,7 @@ exports.listCustomerBookings = async ({ params, query }, actor) => {
             status: 200,
             message: "Records fetched.",
             data: {
-                items: pageResult.items.map(commerce.bookingInfo),
+                items: pageResult.items.map(row => commerce.bookingInfo(row, actor)),
                 page: query.page,
                 pageSize: query.pageSize,
                 total: pageResult.count[0]?.total ?? 0,

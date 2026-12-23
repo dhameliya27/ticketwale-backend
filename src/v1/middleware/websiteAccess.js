@@ -1,7 +1,7 @@
 const authService = require("../services/auth.services");
 const { cookieName, cookieOptions, read } = require("./session");
 const { DATABASE } = require("../../../common/errorMessage");
-exports.requireWebsiteRole = (...roles) => async (req, res, next) => {
+const authorize = (roles, permission, eventScope) => async (req, res, next) => {
     try {
         const current = await authService.getCurrentUser(req.cookies[cookieName], req.superAdminIds);
         if (!current.success) {
@@ -13,6 +13,13 @@ exports.requireWebsiteRole = (...roles) => async (req, res, next) => {
         if (!roles.includes(current.data.role)) {
             return res.status(403).json({ message: "Access denied." });
         }
+        if (current.data.delegated) {
+            const { permissions, events } = current.data.delegated;
+            if (![permission].flat().some(key => permissions.includes(key))) return res.status(403).json({ message: "Access denied." });
+            if (events !== null && (!eventScope || !await eventScope(req, events.map(event => event.id)))) {
+                return res.status(403).json({ message: "Event access denied." });
+            }
+        }
         req.websiteUser = current.data;
         req.websitePrincipalId = read(req.cookies[cookieName])?.principalId;
         return next();
@@ -20,3 +27,7 @@ exports.requireWebsiteRole = (...roles) => async (req, res, next) => {
         return res.status(DATABASE[0]).json({ message: DATABASE[1] });
     }
 };
+exports.requireWebsiteRole = (...roles) => authorize(roles);
+exports.requireWebsitePermission = (permission, eventScope) => authorize(["super_admin", "organizer"], permission, eventScope);
+exports.requestedEvent = (req, ids) => ids.includes(req.query.eventId);
+exports.routeEvent = (req, ids) => ids.includes(req.params.id);

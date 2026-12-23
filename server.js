@@ -18,6 +18,7 @@ require("./utils/cron");
 
 app.use(express.urlencoded({extended: false}));
 app.use(cookiesParser());
+app.use("/api/webhook/razorpay", express.raw({ type: "application/json", limit: "100kb", inflate: false }));
 app.use(express.json());
 app.use(cors());
 app.use("/api/uploads", express.static(path.resolve("uploads")));
@@ -230,3 +231,18 @@ app.use('/api', routers);
 server.listen(port, () => {
   console.log(`Server Running At PORT : ${port}`);
 });
+
+const { recoverBookings } = require("./src/services/bookingPayments.services");
+let recoveringBookings = false;
+const bookingRecovery = setInterval(async () => {
+  if (recoveringBookings) return;
+  recoveringBookings = true;
+  try {
+    await recoverBookings();
+  } catch {
+    console.error("Could not run booking recovery");
+  } finally {
+    recoveringBookings = false;
+  }
+}, 30_000);
+bookingRecovery.unref();

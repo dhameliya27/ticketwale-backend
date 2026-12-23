@@ -1,10 +1,10 @@
 ﻿const router = require("express").Router();
 const categories = require("../controller/ticketCategories.controller");
 const validation = require("../validation/zones");
-const { requireWebsiteRole } = require("../middleware/websiteAccess");
+const { requireWebsiteRole, requireWebsitePermission } = require("../middleware/websiteAccess");
 const { WEBSITE_ROLES } = require("../constants/roles");
 
-const read = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN, WEBSITE_ROLES.ORGANIZER);
+const read = requireWebsitePermission(["zones.view", "zones.create", "zones.edit"], () => true);
 const manage = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN);
 router.get("/", read, validation.masterList, categories.listTicketCategories);
 router.get("/:id", read, validation.masterId, categories.getTicketCategory);

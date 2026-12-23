@@ -1,224 +1,32 @@
-const Booking = require("../../model/booking.model");
-const Event = require("../../model/event.model");
-const Zone = require("../../model/zone.model");
-const Ticket = require("../../model/ticket.model");
-const commonFunc = require("../../common/commonFunction");
-const jwtHelper = require("../../helpers/jwt.helper");
-const mongoose = require("mongoose");
-const User = require("../../model/user.model");
+const gateway = require("../../helpers/razorpay");
+const bookingPayments = require("../services/bookingPayments.services");
 
 exports.webhook = async (req, res) => {
-    const body = req.body;
-    const eventName = body?.event;
-    const payment = body?.payload?.payment?.entity;
-
-    if (!["order.paid", "payment.failed"].includes(eventName)) {
-        return res.status(200).json({ success: true });
-    }
-
-    const orderId = payment?.order_id;
-    const paymentId = payment?.id;
-
-    if (!orderId || !paymentId) {
-        return res.status(400).json({
-            success: false,
-            message: "Missing order/payment ID",
-        });
-    }
     try {
-
-        const booking = await Booking.findOne({ orderId }).lean();
-
-        if (!booking) {
-            // Retry may be useful if the booking has not yet replicated
-            // or become visible. Investigate before acknowledging permanently.
-            return res.status(500).json({
-                success: false,
-                message: "Booking not found",
-            });
+        if (!process.env.RAZORPAY_WEBHOOK_SECRET) {
+            return res.status(503).json({ success: false, message: "Razorpay webhook is not configured." });
         }
-
-        if (eventName === "payment.failed") {
-            // A failed attempt does not necessarily mean the order
-            // has failed. Do not release inventory here blindly.
-            return res.status(200).json({ success: true });
+        if (!Buffer.isBuffer(req.body) || !gateway.verifyBookingWebhook(req.body, req.get("X-Razorpay-Signature"))) {
+            return res.status(401).json({ success: false, message: "Invalid webhook signature." });
         }
-
-        if (booking.paymentStatus === "paid") {
-            return res.status(200).json({
-                success: true,
-                message: "Already processed",
-            });
+        let body;
+        try {
+            body = JSON.parse(req.body.toString("utf8"));
+        } catch {
+            return res.status(400).json({ success: false, message: "Invalid webhook payload." });
         }
-        // Atomic claim prevents two workers from normally processing
-        // the same pending booking at the same time.
-        const claimed = await Booking.findOneAndUpdate(
-            {
-                _id: booking._id,
-                paymentStatus: "initialisation",
-            },
-            {
-                $set: {
-                    paymentStatus: "processing",
-                    paymentId,
-                },
-            },
-            { new: true }
-        );
-
-        if (!claimed) {
-            const latest = await Booking.findById(booking._id).lean();
-
-            if (latest?.paymentStatus === "paid") {
-                return res.status(200).json({ success: true });
-            }
-
-            // Do not silently acknowledge an unfinished booking.
-            // A recovery worker must handle stale processing bookings.
-            return res.status(500).json({
-                success: false,
-                message: "Booking is being processed; retry required",
-            });
+        // A failed attempt does not cancel an order. Razorpay permits another attempt until expiry.
+        if (!["order.paid", "payment.captured"].includes(body?.event)) return res.status(200).json({ success: true });
+        const payment = body.payload?.payment?.entity;
+        if (typeof payment?.order_id !== "string" || typeof payment?.id !== "string") {
+            return res.status(400).json({ success: false, message: "Missing order/payment ID" });
         }
-
-        const event = await Event.findById(booking.event).lean();
-
-        if (!event) {
-            throw new Error("Event not found");
-        }
-
-        const findUser = await User.findById(booking.buyer)
-
-        const zoneDetails = await Zone.findById(booking.zone);
-
-        const categories = booking.zoneCategory || [];
-
-        if (!categories.length) {
-            throw new Error("No ticket categories found");
-        }
-        const merged = new Map();
-
-        for (const category of categories) {
-            const id = String(category.id);
-            const quantity = Number(category.quantity);
-
-            if (!Number.isSafeInteger(quantity) || quantity <= 0) {
-                throw new Error("Invalid ticket quantity");
-            }
-
-            merged.set(
-                id,
-                (merged.get(id) || 0) + quantity
-            );
-        }
-
-        for (const [categoryId, quantity] of merged.entries()) {
-            const result = await Zone.updateOne(
-                {
-                    _id: booking.zone,
-                    eventId: booking.event,
-                    ticketCategories: {
-                        $elemMatch: {
-                            _id: new mongoose.Types.ObjectId(categoryId),
-                            availableQuantity: { $gte: quantity },
-                            holdQuantity: { $gte: quantity },
-                        },
-                    },
-                },
-                {
-                    $inc: {
-                        "ticketCategories.$.availableQuantity": -quantity,
-                        "ticketCategories.$.holdQuantity": -quantity,
-                        availableSeats: -quantity,
-                        holdQuantity: -quantity,
-                        soldSeats: quantity,
-                    },
-                }
-            );
-
-            if (result.modifiedCount === 0) {
-                const zone = await Zone.findById(booking.zone).lean();
-            }
-        }
-        const ticketOperations = [];
-
-        for (const [categoryId, quantity] of merged.entries()) {
-            const ticketNumber =
-                await commonFunc.uniqueNumber("ticket");
-
-            const findZoneCateName = zoneDetails.ticketCategories.find((v) => v._id.toString() == categoryId)["name"] || ""
-
-            const tObj = {
-                ticket_number: ticketNumber,
-                authId: booking.buyer,
-                authName: findUser.name,
-                authPhone: findUser.phone,
-                organizer: booking.organizer,
-                eventId: booking.event,
-                eventName: event.name,
-                zoneId: booking.zone,
-                zoneName: zoneDetails.zoneName,
-                zoneCateId: new mongoose.Types.ObjectId(categoryId),
-                zoneCateName: findZoneCateName,
-                orderId,
-                paymentId,
-                person: quantity,
-                avalable_ticket: quantity,
-                status: "create",
-                bookId: booking._id,
-                scan_end_date: event.end_date,
-            }
-            const qrPayload = await commonFunc.encrypt(JSON.stringify(tObj));
-            ticketOperations.push({
-                updateOne: {
-                    filter: {
-                        bookId: booking._id,
-                        zoneCateId: new mongoose.Types.ObjectId(categoryId),
-                    },
-                    update: {
-                        $setOnInsert: {
-                            ...tObj,
-                            qrPayload: qrPayload,
-                        },
-                    },
-                    upsert: true,
-                },
-            });
-        }
-
-        await Ticket.bulkWrite(ticketOperations, { ordered: true });
-
-        await Booking.updateOne(
-            {
-                _id: booking._id,
-                paymentStatus: "processing",
-            },
-            {
-                $set: {
-                    paymentStatus: "paid",
-                    ticketProcessingStatus: "completed",
-                },
-            }
-        );
-        process.nextTick(async function () {
-            try {
-                const updateToken = await Ticket.find({ bookId: booking._id })
-                for (let i = 0; i < updateToken.length; i++) {
-                    const decode = await commonFunc.decrypt(updateToken[i]["qrPayload"]);
-                    await commonFunc.encrypt(JSON.stringify({ ...decode, _id: updateToken[i]["_id"] }));
-
-                }
-            } catch (error) {
-                console.error(error);
-            }
-        });
-
-        return res.status(200).json({ success: true });
-    } catch (error) {
-        console.log("::::::error::::", error)
-        res.status(errorMessage.DATABASE[0]).json({
-            message: errorMessage.DATABASE[1]
-        });
+        const result = await bookingPayments.processPayment(payment.order_id, payment.id);
+        if (result.status === 409) return res.status(200).json({ success: true, message: result.message });
+        if (result.status === 202) return res.status(503).json({ success: false, message: result.message });
+        return res.status(result.status).json({ success: result.success });
+    } catch {
+        return res.status(500).json({ success: false, message: "Payment processing must be retried." });
     }
 };
 
