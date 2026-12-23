@@ -385,7 +385,7 @@ exports.getAllOrganizers = async (query) => {
                 $facet: {
                     rows: [
                         statusFilter,
-                        { $sort: { _id: -1 } },
+                        { $sort: { _id: query.sort === "oldest" ? 1 : -1 } },
                         { $skip: (page - 1) * pageSize },
                         { $limit: pageSize },
                         { $project: { name: 1, initialEventName: 1, logo: 1, contact_person: 1, contact_phone: 1, owner: 1 } },
@@ -417,7 +417,7 @@ exports.getAllOrganizers = async (query) => {
 
 exports.getOrganizerById = async (id, actor) => {
     try {
-        if (actor.role === WEBSITE_ROLES.ORGANIZER &&
+        if (actor.role === WEBSITE_ROLES.ORGANIZER && actor.organization &&
             actor.organization.id !== id) {
             return { success: false, status: 403, message: "Organization access denied." };
         }

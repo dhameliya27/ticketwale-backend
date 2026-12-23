@@ -1,0 +1,10 @@
+const router = require("express").Router();
+const controller = require("../controller/finance.controller");
+const v = require("../validation/workspace");
+const { requireWebsitePermission, requestedEvent } = require("../middleware/websiteAccess");
+const access = requireWebsitePermission("finance.view", requestedEvent);
+router.get("/overview", access, v.financialMetrics, controller.getOverview);
+router.get("/payments", access, v.payments, controller.listPayments);
+router.get("/refunds", access, v.payments, controller.listRefunds);
+router.get("/payments/:id", access, v.id, v.payments, controller.getPayment);
+module.exports = router;

@@ -9,6 +9,8 @@ const orderSummary = [
             paid: { $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0] } },
             initialising: { $sum: { $cond: [{ $eq: ["$paymentStatus", "initialisation"] }, 1, 0] } },
             processing: { $sum: { $cond: [{ $eq: ["$paymentStatus", "processing"] }, 1, 0] } },
+            expired: { $sum: { $cond: [{ $eq: ["$paymentStatus", "expired"] }, 1, 0] } },
+            review: { $sum: { $cond: [{ $eq: ["$paymentStatus", "reconciliation_required"] }, 1, 0] } },
         } },
     { $project: { _id: 0 } },
 ];
@@ -40,7 +42,7 @@ exports.listBookings = async ({ query }, actor) => {
             status: 200,
             message: "Records fetched.",
             data: {
-                items: pageResult.items.map(commerce.bookingInfo),
+                items: pageResult.items.map(row => commerce.bookingInfo(row, actor)),
                 page: query.page,
                 pageSize: query.pageSize,
                 total: pageResult.count[0]?.total ?? 0,
@@ -68,7 +70,7 @@ exports.getBooking = async ({ params, query }, actor) => {
         if (!record) {
             return { success: false, status: 404, message: "Record not found." };
         }
-        return { success: true, status: 200, message: "Record fetched.", data: commerce.bookingInfo(record) };
+        return { success: true, status: 200, message: "Record fetched.", data: commerce.bookingInfo(record, actor) };
     } catch {
         console.error("V1 management storage error", "getBooking");
         return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] };

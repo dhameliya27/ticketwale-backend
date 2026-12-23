@@ -1,3 +1,4 @@
+const { requireWebsitePermission: permit, routeEvent } = require("../middleware/websiteAccess");
 const router = require("express").Router();
 const events = require("../controller/events.controller");
 const zones = require("../controller/zones.controller");
@@ -9,23 +10,24 @@ const validation = require("../validation/events");
 const { eventUpload } = require("../middleware/eventUpload");
 const { zoneUpload } = require("../middleware/zoneUpload");
 const zoneValidation = require("../validation/zones");
-const { requireWebsiteRole } = require("../middleware/websiteAccess");
-const { WEBSITE_ROLES } = require("../constants/roles");
-const eventAccess = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN, WEBSITE_ROLES.ORGANIZER);
-router.get("/", eventAccess, validation.eventList, events.getAllEvents);
-router.get("/:id", eventAccess, validation.id, events.getEventById);
-router.get("/:id/zones", eventAccess, workspace.id, workspace.zones, zones.listZones);
-router.get("/:id/zones/:zoneId", eventAccess, workspace.zoneId, workspace.scope, zones.getZone);
-router.post("/:id/zones", eventAccess, zoneValidation.eventId, zoneValidation.scope,
+const operations = require("../validation/operations");
+router.get("/", permit("events.view", () => true), validation.eventList, events.getAllEvents);
+router.get("/:id", permit("events.view", routeEvent), validation.id, events.getEventById);
+router.get("/:id/zones", permit("zones.view", routeEvent), workspace.id, workspace.zones, zones.listZones);
+router.get("/:id/zones/:zoneId", permit("zones.view", routeEvent), workspace.zoneId, workspace.scope, zones.getZone);
+router.post("/:id/zones", permit("zones.create", routeEvent), zoneValidation.eventId, zoneValidation.scope,
     zoneUpload, zoneValidation.createZone, zoneManagement.createZone);
-router.put("/:id/zones/:zoneId", eventAccess, zoneValidation.zoneId, zoneValidation.scope,
+router.put("/:id/zones/:zoneId", permit("zones.edit", routeEvent), zoneValidation.zoneId, zoneValidation.scope,
     zoneUpload, zoneValidation.updateZone, zoneManagement.updateZone);
-router.get("/:id/zones/:zoneId/delete-preview", eventAccess, zoneValidation.zoneId, zoneValidation.scope,
+router.get("/:id/zones/:zoneId/delete-preview", permit("zones.delete", routeEvent), zoneValidation.zoneId, zoneValidation.scope,
     zoneManagement.previewZoneDeletion);
-router.delete("/:id/zones/:zoneId", eventAccess, zoneValidation.zoneId, zoneValidation.scope,
+router.delete("/:id/zones/:zoneId", permit("zones.delete", routeEvent), zoneValidation.zoneId, zoneValidation.scope,
     zoneValidation.confirmZoneDelete, zoneManagement.deleteZone);
-router.get("/:id/assignments", eventAccess, workspace.id, workspace.assignments, gates.listAssignments);
-router.get("/:id/metrics", eventAccess, workspace.id, workspace.metrics, metrics.getEventMetrics);
-router.post("/", eventAccess, eventUpload, validation.event, events.createEvent);
-router.put("/:id", eventAccess, validation.id, eventUpload, validation.event, events.updateEvent);
+router.get("/:id/assignments", permit("gates.view", routeEvent), workspace.id, workspace.assignments, gates.listAssignments);
+router.get("/:id/gate-staff", permit("gates.assign", routeEvent), workspace.id, workspace.staff, gates.listEventStaff);
+router.post("/:id/assignments", permit("gates.assign", routeEvent), workspace.id, workspace.scope, operations.assignment, gates.createAssignment);
+router.delete("/:id/assignments/:assignmentId", permit("gates.assign", routeEvent), workspace.assignmentId, workspace.scope, gates.removeAssignment);
+router.get("/:id/metrics", permit("analytics.view", routeEvent), workspace.id, workspace.metrics, metrics.getEventMetrics);
+router.post("/", permit("events.create"), eventUpload, validation.event, events.createEvent);
+router.put("/:id", permit("events.edit", routeEvent), validation.id, eventUpload, validation.event, events.updateEvent);
 module.exports = router;

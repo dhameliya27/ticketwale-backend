@@ -1,11 +1,9 @@
+const { requireWebsitePermission: permit, requestedEvent } = require("../middleware/websiteAccess");
 const router = require("express").Router();
 const controller = require("../controller/gates.controller");
 const metrics = require("../controller/metrics.controller");
 const v = require("../validation/workspace");
-const { requireWebsiteRole } = require("../middleware/websiteAccess");
-const { WEBSITE_ROLES } = require("../constants/roles");
-const access = requireWebsiteRole(WEBSITE_ROLES.SUPER_ADMIN, WEBSITE_ROLES.ORGANIZER);
-router.get("/check-ins", access, v.tickets, controller.listCheckIns);
-router.get("/staff", access, v.assignments, controller.listAssignments);
-router.get("/summary", access, v.metrics, metrics.getGateSummary);
+router.get("/check-ins", permit("gates.view", requestedEvent), v.tickets, controller.listCheckIns);
+router.get("/staff", permit("gates.view", requestedEvent), v.assignments, controller.listAssignments);
+router.get("/summary", permit("gates.view", requestedEvent), v.metrics, metrics.getGateSummary);
 module.exports = router;

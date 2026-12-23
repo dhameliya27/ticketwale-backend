@@ -11,9 +11,11 @@ exports.coverage = { policy: "verified links only", completeness: "partial", exc
 exports.scope = (actor, requested) => {
     if (![WEBSITE_ROLES.SUPER_ADMIN, WEBSITE_ROLES.ORGANIZER].includes(actor.role))
         return { success: false, status: 403, message: "Access denied." };
-    if (actor.role === WEBSITE_ROLES.ORGANIZER && requested && requested !== actor.organization.id)
+    if (actor.role === WEBSITE_ROLES.ORGANIZER && !actor.organization)
         return { success: false, status: 403, message: "Organization access denied." };
-    return { organizationId: actor.role === WEBSITE_ROLES.ORGANIZER ? actor.organization.id : requested };
+    if (actor.role === WEBSITE_ROLES.ORGANIZER && actor.organization && requested && requested !== actor.organization.id)
+        return { success: false, status: 403, message: "Organization access denied." };
+    return { organizationId: actor.role === WEBSITE_ROLES.ORGANIZER && actor.organization ? actor.organization.id : requested };
 };
 exports.whereOrg = (organizationId, key) => organizationId ? { [key]: exports.objectId(organizationId) } : {};
 exports.interval = ({ from, to }, field) => from ? {

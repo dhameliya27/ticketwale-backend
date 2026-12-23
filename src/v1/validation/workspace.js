@@ -39,8 +39,19 @@ const scope = { organizationId: id };
 const relations = { ...scope, eventId: id, zoneId: id };
 const dates = { from: day, to: day };
 const bookingFilters = { ...dates, bookingStatus: status, paymentStatus: status };
+exports.report = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...dates, status })));
+exports.reportParams = validate("params", Joi.object({ report: Joi.string().pattern(/^[a-z]+$/).max(40).required() }));
+exports.search = validate("query", Joi.object({ ...scope, q: Joi.string().trim().min(2).max(80).required() }));
+exports.activity = validate("query", dateRange(Joi.object({ ...paging, ...scope, eventId: id, ...dates,
+    kind: Joi.string().trim().max(80),
+})));
+exports.alertReference = validate("params", Joi.object({ reference: Joi.string().pattern(/^(?:inventory|payment|approval):[a-f0-9]{24}$/).required() }));
+exports.financialMetrics = validate("query", dateRange(Joi.object({ ...relations, ...dates,
+    granularity: Joi.string().valid("day", "week", "month").default("day"),
+})));
 exports.id = validate("params", Joi.object({ id: id.required() }));
 exports.zoneId = validate("params", Joi.object({ id: id.required(), zoneId: id.required() }));
+exports.assignmentId = validate("params", Joi.object({ id: id.required(), assignmentId: id.required() }));
 exports.section = validate("params", Joi.object({
     section: Joi.string().valid("business", "bookings", "events", "organizations", "customers", "gates").required(),
 }));
@@ -49,6 +60,7 @@ exports.zones = validate("query", Joi.object({ ...paging, ...relations }));
 exports.staff = validate("query", Joi.object({ ...paging, ...scope }));
 exports.assignments = validate("query", Joi.object({ ...paging, ...scope, eventId: id }));
 exports.bookings = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...bookingFilters })));
+exports.payments = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...bookingFilters, bookingId: id })));
 exports.customers = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...dates })));
 exports.tickets = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...dates, scanStatus: Joi.string().valid("SCANNED", "NOT_SCANNED", "CANCELLED") })));
 exports.complimentary = validate("query", dateRange(Joi.object({ ...paging, ...relations, ...dates, dataset: Joi.string().valid("issued", "balance", "history").default("issued") })));

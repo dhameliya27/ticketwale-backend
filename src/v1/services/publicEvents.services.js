@@ -1,11 +1,12 @@
 ﻿const Event = require("../../../model/event.model");
 const Zone = require("../../../model/zone.model");
 const Category = require("../models/ticketCategory");
+const EventCategory = require("../models/eventCategory");
+const Organization = require("../../../model/organizer.model");
 const { DATABASE } = require("../../../common/errorMessage");
 const { EVENT_STATUS } = require("../constants/events");
-const { queryTimeout } = require("../utils/management");
+const { queryTimeout, searchFilter } = require("../utils/management");
 
-const eventFields = "name description category venue_name address city state main_image g_images start_date end_date booking_start booking_end";
 const quantity = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const price = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const date = value => value instanceof Date && Number.isFinite(+value) ? value : null;
@@ -27,6 +28,9 @@ function eventInfo(event) {
         mainImage: image(event.main_image), gallery: (event.g_images ?? []).map(image).filter(Boolean),
         startsAt: date(event.start_date), endsAt: date(event.end_date),
         bookingStart: date(event.booking_start), bookingEnd: date(event.booking_end),
+        locationLink: image(event.location_link),
+        organizer: event.org?.name ? { name: event.org.name, logo: image(event.org.logo) } : null,
+        terms: event.t_c ?? null, refundPolicy: event.refund_policy ?? null, startingPrice: event.startingPrice ?? null,
     };
 }
 
@@ -37,16 +41,94 @@ function bookingState(start, end, now) {
     return "open";
 }
 
-exports.listPublicEvents = async ({ page, pageSize }) => {
+function catalogue(match) {
+    return [
+        { $match: match },
+        { $lookup: { from: EventCategory.collection.name, localField: "event_category_id", foreignField: "_id",
+            pipeline: [{ $project: { name: 1 } }], as: "master" } },
+        { $lookup: { from: Organization.collection.name, localField: "organizer", foreignField: "_id",
+            pipeline: [{ $project: { name: 1, logo: 1 } }], as: "publicOrganizer" } },
+        { $set: { category: { $ifNull: [{ $first: "$master.name" }, "$category"] }, org: { $first: "$publicOrganizer" } } },
+        { $project: { name: 1, description: 1, category: 1, venue_name: 1, address: 1, city: 1, state: 1, main_image: 1,
+            g_images: 1, start_date: 1, end_date: 1, booking_start: 1, booking_end: 1, location_link: 1, organizer: 1,
+            isSport: 1, org: 1, createdAt: 1, t_c: 1, refund_policy: 1 } },
+    ];
+}
+
+function ticketPrices(now) {
+    return [
+        { $lookup: { from: Zone.collection.name, localField: "_id", foreignField: "eventId",
+            let: { organizer: "$organizer", eventEnd: "$end_date" },
+            pipeline: [
+                { $match: { status: /^active$/i, isSoldOut: { $ne: true }, availableSeats: { $gt: 0 },
+                    $expr: { $eq: ["$orgId", "$$organizer"] } } },
+                { $unwind: "$ticketCategories" },
+                { $match: { "ticketCategories.isEnabled": true, "ticketCategories.isActive": true,
+                    "ticketCategories.availableQuantity": { $gt: 0 }, "ticketCategories.personsPerTicket": { $gt: 0 },
+                    "ticketCategories.price": { $gte: 0 }, "ticketCategories.bookingStart": { $type: "date" },
+                    "ticketCategories.bookingEnd": { $gte: now } } },
+                { $match: { $expr: { $and: [
+                    { $lt: ["$ticketCategories.bookingStart", "$ticketCategories.bookingEnd"] },
+                    { $or: [{ $ne: ["$ticketCategories.isSeasonPass", true] }, { $and: [
+                        { $ne: ["$ticketCategories.seasonPass.enabled", false] },
+                        { $eq: [{ $type: "$ticketCategories.seasonPass.validFrom" }, "date"] },
+                        { $lt: ["$ticketCategories.seasonPass.validFrom", "$ticketCategories.seasonPass.validUntil"] },
+                        { $gte: ["$ticketCategories.seasonPass.validUntil", now] },
+                        { $lte: ["$ticketCategories.seasonPass.validUntil", "$$eventEnd"] },
+                    ] }] },
+                ] } } },
+                { $group: { _id: null, price: { $min: "$ticketCategories.price" },
+                    bookable: { $max: { $cond: [{ $lte: ["$ticketCategories.bookingStart", now] }, 1, 0] } } } },
+            ], as: "stock" } },
+        { $set: { startingPrice: { $min: "$stock.price" }, bookable: { $and: [
+            { $lte: ["$booking_start", now] }, { $gte: ["$booking_end", now] }, { $gt: [{ $max: "$stock.bookable" }, 0] },
+        ] } } },
+    ];
+}
+
+exports.listPublicEvents = async ({ page, pageSize, section, q, city, category, date: day, minPrice, maxPrice, availability, featured, sort }) => {
     try {
-        const filter = { status: EVENT_STATUS.PUBLISHED, end_date: { $gte: new Date() } };
-        const [events, total] = await Promise.all([
-            Event.find(filter).select(eventFields).sort({ start_date: 1, _id: 1 })
-                .skip((page - 1) * pageSize).limit(pageSize).maxTimeMS(queryTimeout).lean(),
-            Event.countDocuments(filter).maxTimeMS(queryTimeout),
+        const now = new Date();
+        if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+            return { success: false, status: 400, message: "Maximum price must be at least the minimum price." };
+        }
+        const match = { status: EVENT_STATUS.PUBLISHED, end_date: { $gte: now },
+            ...(featured && { $or: [{ isBanner: true }, { isTrending: true }] }),
+            ...(availability === "upcoming" && { start_date: { $gt: now } }) };
+        if (day) {
+            const start = new Date(day + "T00:00:00+05:30");
+            if (!Number.isFinite(+start) || new Date(+start + 19800000).toISOString().slice(0, 10) !== day)
+                return { success: false, status: 400, message: "Choose a valid event date." };
+            match.start_date = { ...match.start_date, $lt: new Date(+start + 86400000) };
+            match.end_date.$gte = new Date(Math.max(+start, +now));
+        }
+        const facets = [];
+        if (section === "sports") facets.push({ $match: { $or: [{ isSport: true }, { category: /^sports?$/i }] } });
+        if (section === "movies") facets.push({ $match: { category: /^(?:movies?|cinema|film)$/i } });
+        if (section === "experiences") facets.push({ $match: { category: /^(?:experiences?|workshops?|activities|exhibitions?)$/i } });
+        const selected = { ...searchFilter(q, ["name", "venue_name", "category", "org.name"]),
+            ...(city && { city }), ...(category && { category }) };
+        const order = sort === "recent" ? { createdAt: -1 } : { start_date: 1 };
+        const priced = minPrice !== undefined || maxPrice !== undefined;
+        const base = [...catalogue(match), ...facets];
+        const [optionRows, pageRows] = await Promise.all([
+            Event.aggregate([...base, { $group: { _id: null, cities: { $addToSet: "$city" }, categories: { $addToSet: "$category" } } }])
+                .option({ maxTimeMS: queryTimeout }),
+            Event.aggregate([...base, { $match: selected }, ...ticketPrices(now),
+                { $match: { ...(availability === "available" && { bookable: true }),
+                    ...(priced && { startingPrice: { $type: "number", ...(minPrice !== undefined && { $gte: minPrice }),
+                        ...(maxPrice !== undefined && { $lte: maxPrice }) } }) } },
+                ...(sort.startsWith("price") ? [{ $set: { unpriced: { $eq: [{ $ifNull: ["$startingPrice", null] }, null] } } }] : []),
+                { $facet: { count: [{ $count: "total" }],
+                    items: [{ $sort: { ...(sort.startsWith("price") ? { unpriced: 1, startingPrice: sort === "price-asc" ? 1 : -1 } : order), _id: 1 } },
+                        { $skip: (page - 1) * pageSize }, { $limit: pageSize }] } },
+            ]).option({ maxTimeMS: queryTimeout, allowDiskUse: true }),
         ]);
+        const [data] = pageRows;
+        const options = optionRows[0] ?? {};
         return { success: true, status: 200, message: "Events fetched.",
-            data: { items: events.map(eventInfo), page, pageSize, total } };
+            data: { items: data.items.map(eventInfo), page, pageSize, total: data.count[0]?.total ?? 0,
+                options: { cities: (options.cities ?? []).filter(Boolean).sort(), categories: (options.categories ?? []).filter(Boolean).sort() } } };
     } catch {
         return { success: false, status: DATABASE[0], message: DATABASE[1] };
     }
@@ -54,8 +136,9 @@ exports.listPublicEvents = async ({ page, pageSize }) => {
 
 exports.getPublicEvent = async (id) => {
     try {
-        const event = await Event.findOne({ _id: id, status: EVENT_STATUS.PUBLISHED, end_date: { $gte: new Date() } })
-            .select(eventFields).maxTimeMS(queryTimeout).lean();
+        const now = new Date();
+        const [event] = await Event.aggregate([...catalogue({ _id: new Event.base.Types.ObjectId(id),
+            status: EVENT_STATUS.PUBLISHED, end_date: { $gte: now } }), ...ticketPrices(now)]).option({ maxTimeMS: queryTimeout });
         if (!event) return { success: false, status: 404, message: "Event not found." };
         return { success: true, status: 200, message: "Event fetched.", data: eventInfo(event) };
     } catch {

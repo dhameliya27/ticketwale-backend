@@ -85,5 +85,15 @@ exports.updateZone = validate("body", Joi.object({ ...zone, revision: instant.al
 exports.confirmZoneDelete = validate("body", Joi.object({ password: Joi.string().max(72, "utf8").required() }).required());
 exports.publicPage = validate("query", Joi.object({
     page: quantity.min(1).max(100000).default(1), pageSize: quantity.min(1).max(50).default(20),
+    section: Joi.string().valid("events", "movies", "sports", "experiences").default("events"),
+    q: Joi.string().trim().max(100).allow(""),
+    city: Joi.string().trim().max(100).allow(""),
+    category: Joi.string().trim().max(100).allow(""),
+    date: Joi.string().strict().isoDate().pattern(/^\d{4}-\d{2}-\d{2}$/),
+    minPrice: Joi.number().min(0).max(100000000).precision(2),
+    maxPrice: Joi.number().min(0).max(100000000).precision(2),
+    availability: Joi.string().valid("available", "upcoming"),
+    featured: Joi.boolean(),
+    sort: Joi.string().valid("date", "price-asc", "price-desc", "recent").default("date"),
 }));
 

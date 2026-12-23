@@ -16,7 +16,13 @@ exports.createOrganizer = async (req, res) => {
 
 exports.getAllOrganizers = async (req, res) => {
     try {
-        const result = await service.getAllOrganizers(req.management.query);
+        const { organization, role, delegated } = req.websiteUser;
+        if (role !== "super_admin" && !delegated) return res.status(403).json({ message: "Access denied." });
+        const query = req.management.query;
+        if (organization && query.organizationId && query.organizationId !== organization.id) {
+            return res.status(403).json({ message: "Organization access denied." });
+        }
+        const result = await service.getAllOrganizers({ ...query, organizationId: organization?.id ?? query.organizationId });
         if (!result.success) {
             return res.status(result.status).json({ message: result.message });
         }

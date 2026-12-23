@@ -2,13 +2,16 @@ const bcrypt = require("bcrypt");
 const { createHash, randomBytes } = require("node:crypto");
 const Auth = require("../../../model/auth.model");
 const Organization = require("../../../model/organizer.model");
+const StaffRole = require("../models/staffRole");
+const Event = require("../../../model/event.model");
 const errorMessage = require("../../../common/errorMessage");
 const sessions = require("../middleware/session");
-const { LEGACY_AUTH_ROLES, WEBSITE_ROLES } = require("../constants/roles");
+const { LEGACY_AUTH_ROLES, WEBSITE_ROLES, WEBSITE_STAFF_IDENTITY } = require("../constants/roles");
+const { organizerStaffPermissionKeys } = require("../constants/permissions");
 const { isActiveAccount } = require("../constants/organizerStatus");
 const { readIdentity, normalizePhone } = require("../utils/websiteIdentity");
 const { identifierQuery, isVerifiedIdentifier } = require("../utils/websiteIdentifier");
-const projection = "name email phone role password is_status status org_id organization_id";
+const projection = "name email phone role password is_status status org_id organization_id +websiteStaffRoleId +websiteStaffEventIds";
 const queryTimeout = 5000;
 const pageSize = 50;
 let dummyHash;
@@ -34,6 +37,27 @@ async function getAccess(account, superAdminIds) {
     if (account.role === LEGACY_AUTH_ROLES.PLATFORM_OPERATOR && superAdminIds.has(String(account._id)) &&
         !account.org_id && !account.organization_id) {
         return { name: account.name, role: WEBSITE_ROLES.SUPER_ADMIN, organization: null };
+    }
+    if (account.role === WEBSITE_STAFF_IDENTITY) {
+        if (!account.organization_id || !account.org_id || !account.websiteStaffRoleId) return null;
+        const role = await StaffRole.findOne({ _id: account.websiteStaffRoleId, organizationId: account.organization_id,
+            active: true, archivedAt: null }).maxTimeMS(queryTimeout).lean();
+        if (!role) return null;
+        const organization = await Organization.findOne({
+            _id: account.organization_id, authId: account.org_id,
+        }).select("name authId").maxTimeMS(queryTimeout).lean();
+        if (!organization) return null;
+        const owner = await Auth.findOne({
+            _id: organization.authId, role: LEGACY_AUTH_ROLES.ORGANIZER, organization_id: organization._id,
+            org_id: null,
+        }).select("is_status status").maxTimeMS(queryTimeout).lean();
+        if (!isActiveAccount(owner)) return null;
+        const events = account.websiteStaffEventIds === undefined ? null : await Event.find({
+            _id: { $in: account.websiteStaffEventIds }, organizer: organization._id,
+        }).select("_id name").maxTimeMS(queryTimeout).lean();
+        return { name: account.name, role: WEBSITE_ROLES.ORGANIZER, organization: organizationInfo(organization),
+            delegated: { name: role.name, permissions: role.permissions.filter(key => organizerStaffPermissionKeys.includes(key)),
+                events: events?.map(event => ({ id: String(event._id), name: event.name })) ?? null } };
     }
     if (account.role !== LEGACY_AUTH_ROLES.ORGANIZER || account.org_id || !account.organization_id) {
         return null;
@@ -185,7 +209,7 @@ exports.listOrganizations = async (query, token, superAdminIds) => {
         const user = current.data;
         let items;
         let nextCursor = null;
-        if (user.role === WEBSITE_ROLES.ORGANIZER) {
+        if (user.role === WEBSITE_ROLES.ORGANIZER && user.organization) {
             if (cursor || (organizationId && organizationId !== user.organization.id)) {
                 return { success: false, status: 403, message: "Organization access denied." };
             }

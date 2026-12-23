@@ -33,6 +33,7 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
         ["/users", require("./users.route")],
         ["/master/event-categories", require("./eventCategories.route")],
         ["/ticket-categories", require("./ticketCategories.route")],
+        ["/promo-codes", require("./promoCodes.route")],
         ["/events", require("./events.route")],
         ["/bookings", require("./bookings.route")],
         ["/customers", require("./customers.route")],
@@ -42,6 +43,13 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
         ["/gates", require("./gates.route")],
         ["/dashboard", require("./dashboard.route")],
         ["/analytics", require("./analytics.route")],
+        ["/staff", require("./staff.route")],
+        ["/finance", require("./finance.route")],
+        ["/activity", require("./activity.route")],
+        ["/reports", require("./reports.route")],
+        ["/search", require("./search.route")],
+        ["/support", require("./support.route")],
+        ["/notifications", require("./notifications.route")],
     ];
     router.use(groups.map(([prefix]) => prefix), requestGuard(authConfig), cookieParser(), (req, res, next) => {
         req.organizerWritersIsolated = organizerWritersIsolated === true;
@@ -52,6 +60,8 @@ exports.mount = (app, { organizerWritersIsolated = false, websiteDelivery } = {}
             req.baseUrl.endsWith("/organizers") && /^\/(?:[a-f0-9]{24}\/?)?$/i.test(req.path) && Boolean(req.is("application/json")) }),
     express.json({ limit: "48kb", type: (req) => (req.method === "POST" || req.method === "PUT") &&
         req.baseUrl.endsWith("/events") && /^\/[a-f0-9]{24}\/zones(?:\/[a-f0-9]{24})?\/?$/i.test(req.path) && Boolean(req.is("application/json")) }),
+    express.json({ limit: "12kb", type: (req) => ["POST", "PUT", "PATCH"].includes(req.method) &&
+        /\/(?:staff|support|notifications)$/.test(req.baseUrl) && Boolean(req.is("application/json")) }),
     express.json({ limit: "2kb" }));
     for (const [prefix, routes] of groups) {
         router.use(prefix, routes, (req, res) => res.status(404).json({ message: "Endpoint not found." }));

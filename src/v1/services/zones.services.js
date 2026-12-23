@@ -178,6 +178,35 @@ exports.listZones = async ({ params, query }, actor) => {
     }
 };
 
+exports.listCategoryInventory = async ({ query }, actor) => {
+    try {
+        const pipeline = await stages({ ...query, q: undefined }, actor, query.eventId, query.zoneId);
+        if (!Array.isArray(pipeline)) return pipeline;
+        const direction = query.sort === "oldest" ? 1 : -1;
+        const [result] = await Zone.aggregate([
+            ...pipeline, { $unwind: "$ticketCategories" },
+            { $match: searchFilter(query.q, ["ticketCategories.name", "ticketCategories.type", "zoneName", "eventRow.name"]) },
+            { $facet: {
+                total: [{ $count: "count" }],
+                items: [{ $sort: { createdAt: direction, _id: direction, "ticketCategories._id": 1 } },
+                    { $skip: (query.page - 1) * query.pageSize }, { $limit: query.pageSize },
+                    { $project: { zoneName: 1, "eventRow.name": 1, ticketCategories: 1 } }],
+            } },
+        ]).option({ maxTimeMS: queryTimeout });
+        return { success: true, status: 200, data: {
+            total: result.total[0]?.count ?? 0, page: query.page, pageSize: query.pageSize,
+            items: result.items.map(row => ({
+                id: String(row.ticketCategories._id), name: row.ticketCategories.name, type: row.ticketCategories.type,
+                event: row.eventRow.name, zone: row.zoneName, price: workspace.number(row.ticketCategories.price),
+                personsPerTicket: workspace.number(row.ticketCategories.personsPerTicket),
+                capacity: workspace.number(row.ticketCategories.totalQuantity), sold: workspace.number(row.ticketCategories.soldQuantity),
+                held: workspace.number(row.ticketCategories.holdQuantity), available: workspace.number(row.ticketCategories.availableQuantity),
+                active: row.ticketCategories.isActive ?? null,
+            })),
+        } };
+    } catch { return { success: false, status: errorMessage.DATABASE[0], message: errorMessage.DATABASE[1] }; }
+};
+
 exports.getZone = async ({ params, query }, actor) => {
     try {
         const pipeline = await stages(query, actor, params.id, params.zoneId);

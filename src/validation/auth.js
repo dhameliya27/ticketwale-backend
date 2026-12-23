@@ -135,6 +135,7 @@ exports.registerUserSchema = Joi.object({
             "any.required": errorMessages.NAME_ISSUE[1],
         }),
     role: Joi.string()
+        .invalid("website_staff")
         .required()
         .messages({
             "string.empty": errorMessages.ROLE_ISSUE[1],

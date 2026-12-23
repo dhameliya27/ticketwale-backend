@@ -7,3 +7,4 @@ exports.LEGACY_AUTH_ROLES = Object.freeze({
     PLATFORM_OPERATOR: "SAP",
     ORGANIZER: "organizer",
 });
+exports.WEBSITE_STAFF_IDENTITY = "website_staff";

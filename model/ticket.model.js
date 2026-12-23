@@ -4,7 +4,7 @@ const ticketSchema = new mongoose.Schema(
     {
         authId: {
             type: mongoose.Schema.Types.ObjectId,
-            ref: "user",
+            ref: "users",
         },
         organizer: {
             type: mongoose.Schema.Types.ObjectId,

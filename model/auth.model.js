@@ -37,6 +37,8 @@ const authSchema = new mongoose.Schema({
         type: Boolean,
         select: false
     },
+    websiteStaffRoleId: { type: mongoose.Schema.Types.ObjectId, select: false },
+    websiteStaffEventIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
     created_by: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "auth"
@@ -75,6 +77,7 @@ const authSchema = new mongoose.Schema({
     timestamps: true,
     collection: 'auth'
 });
+authSchema.index({ email: 1, role: 1 }, { unique: true, partialFilterExpression: { role: "website_staff" } });
 
 
 authSchema.pre("save", async function (next) {

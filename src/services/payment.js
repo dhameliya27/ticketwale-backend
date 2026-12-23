@@ -1,272 +1,63 @@
-const mongoose = require("mongoose");
 const Booking = require("../../model/booking.model");
 const Event = require("../../model/event.model");
 const Zone = require("../../model/zone.model");
 const commonFunc = require("../../common/commonFunction");
 const Setting = require("../../model/setting");
-const razorpay = require("../../helpers/razorpay");
-const redisHelper = require("../../helpers/redisFunc");
+const checkout = require("./bookingPayments.services");
 
-const {
-    getChannel,
-    EXCHANGE,
-} = require("../../config/rabbitmq");
-const { bookingExpire } = require("../../helpers/booking.helper");
-
+const MAX_TICKETS = 29;
 const paymentService = {
-    // createPayment: async (body, user) => {
-    //     try {
-    //         const findEvent = await Event.findById(body.eventId);
-    //         const findSetting = await Setting.findOne({});
-
-    //         const zone = await Zone.findOne({ eventId: body?.eventId, _id: body.zoneId });
-    //         if (!zone) { return { success: false, status: 404, message: "Selected zone not found.", } }
-
-    //         let finalTotal = 0
-    //         const cateArr = []
-    //         const totalQuantity = body?.category.reduce((total, item) => total + Number(item.quantity), 0);
-    //         if (totalQuantity < 0) { return { success: false, status: 400, message: "Quantity should be greater than zero.", } }
-    //         if (totalQuantity >= 30) { return { success: false, status: 400, message: `Maximum ${MAX_TICKETS} tickets are allowed per booking` } }
-
-    //         for (const cate of body?.category || []) {
-    //             const findCate = zone.ticketCategories.filter((v) => v._id.toString() == cate.id.toString())[0] || {}
-    //             const now = new Date();
-    //             const bookingStartDate = new Date(findCate?.bookingStart);
-    //             const bookingEndDate = new Date(findCate?.bookingEnd);
-    //             if (bookingStartDate <= now && now <= bookingEndDate) {
-    //                 if (findCate?.isActive) {
-    //                     if (findCate?.isEnabled) {
-    //                         if (cate?.quantity >= findCate?.availableQuantity) {
-    //                             return { success: false, status: 400, message: `${zone?.zoneName} has only ${findCate?.availableQuantity} seats available.` };
-    //                         }
-    //                         const subtotal = (findCate?.price * Number(cate?.quantity)) + (findSetting?.convenience_fee * Number(cate?.quantity));
-    //                         finalTotal += subtotal
-    //                         // cateArr.push({ id: cate.id, price: findCate?.price, quantity: cate?.quantity, convenience_fee: cate?.quantity * findSetting?.convenience_fee, total: subtotal, isSeasonPass: findCate?.isSeasonPass })
-    //                         cateArr.push({ id: cate.id, price: findCate?.price, quantity: cate?.quantity, convenience_fee: cate?.quantity * findSetting?.convenience_fee, total: subtotal })
-    //                         const updatedZone = await Zone.findOneAndUpdate(
-    //                             {
-    //                                 _id: body.zoneId,
-    //                                 eventId: body.eventId,
-
-    //                                 ticketCategories: {
-    //                                     $elemMatch: {
-    //                                         _id: cate.id,
-    //                                         availableQuantity: {
-    //                                             $gte: cate?.quantity
-    //                                         }
-    //                                     }
-    //                                 }
-    //                             },
-    //                             {
-    //                                 $inc: {
-    //                                     "ticketCategories.$.availableQuantity": -cate?.quantity,
-    //                                     "ticketCategories.$.holdQuantity": cate?.quantity
-    //                                 }
-    //                             },
-    //                             {
-    //                                 new: true
-    //                             }
-    //                         );
-    //                     }
-    //                 }
-    //             } else {
-    //                 return { success: false, status: 400, message: "Not Bookable", };
-    //             }
-    //         }
-
-    //         const zoneQty = cateArr.reduce((final, item) => final + Number(item.quantity), 0);
-    //         const updateZonr = await Zone.findByIdAndUpdate(
-    //             body.zoneId,
-    //             {
-    //                 $inc: {
-    //                     "availableSeats": -zoneQty,
-    //                     "holdQuantity": zoneQty
-    //                 }
-    //             }
-    //         )
-
-    //         const booking_code = await commonFunc.uniqueNumber("booking");
-    //         const expiresAt = new Date(Date.now() + 20 * 60 * 1000);
-
-    //         // calculation
-    //         const discount = 0;
-    //         const zoneTotal = cateArr.reduce((final, item) => final + Number(item.total), 0);
-    //         const zoneConFee = cateArr.reduce((con, item) => con + Number(item.convenience_fee), 0);
-    //         const tax = (zoneConFee * findSetting?.gst) / 100;
-    //         const totalAmount = zoneTotal + tax;
-
-    //         // create booking
-    //         const razorpayOrder = await razorpay.createOrder({ amount: totalAmount, bookId: booking_code, userId: user._id })
-    //         const booking = await Booking.create(
-    //             {
-    //                 booking_code,
-    //                 buyer: user._id,
-    //                 organizer: findEvent?.organizer,
-    //                 event: findEvent._id,
-    //                 zone: zone._id,
-    //                 subtotal: zoneTotal,
-    //                 discount: discount,
-    //                 tax: tax,
-    //                 convenienceFee: zoneConFee,
-    //                 totalAmount: totalAmount,
-    //                 expiresAt,
-    //                 paymentStatus: "initialisation",
-    //                 bookingStatus: "create",
-    //                 orderId: razorpayOrder?.id,
-    //                 bookingSource: body?.bookingSource,
-    //                 zoneCategory: cateArr,
-    //                 expiresAt: expiresAt,
-    //                 eventDate: body.date || null
-    //             });
-
-    //         const key = `${booking?._id}:${findEvent._id}:${user._id}`;
-    //         await redisHelper.set(key, key, 1200) // 20 * 60 = 20 min
-
-
-    //         return {
-    //             success: true,
-    //             status: 201,
-    //             message: "Booking created successfully.",
-    //             data: booking,
-    //         };
-    //     } catch (error) {
-    //         console.log("===error===", error);
-    //         return {
-    //             success: false,
-
-    //             status: 500,
-
-    //             message: "Something went wrong",
-    //         };
-    //     }
-    // },
-
     createPayment: async (body, user) => {
         try {
-            const findEvent = await Event.findById(body.eventId);
-            const findSetting = await Setting.findOne({});
+            const [event, settings, zone] = await Promise.all([
+                Event.findById(body.eventId).lean(),
+                Setting.findOne().lean(),
+                Zone.findOne({ eventId: body.eventId, _id: body.zoneId }).lean(),
+            ]);
+            if (!zone || !event) return { success: false, status: 404, message: "Selected zone not found." };
 
-            const zone = await Zone.findOne({ eventId: body?.eventId, _id: body.zoneId });
-            if (!zone) { return { success: false, status: 404, message: "Selected zone not found.", } }
-
-            let finalTotal = 0
-            const cateArr = []
-            const totalQuantity = body?.category.reduce((total, item) => total + Number(item.quantity), 0);
-            if (totalQuantity < 0) { return { success: false, status: 400, message: "Quantity should be greater than zero.", } }
-            if (totalQuantity >= 30) { return { success: false, status: 400, message: `Maximum ${MAX_TICKETS} tickets are allowed per booking` } }
-
-            for (const cate of body?.category || []) {
-                const findCate = zone.ticketCategories.filter((v) => v._id.toString() == cate.id.toString())[0] || {}
-                const now = new Date();
-                const bookingStartDate = new Date(findCate?.bookingStart);
-                const bookingEndDate = new Date(findCate?.bookingEnd);
-                if (bookingStartDate <= now && now <= bookingEndDate) {
-                    if (findCate?.isActive) {
-                        if (findCate?.isEnabled) {
-                            if (cate?.quantity >= findCate?.availableQuantity) {
-                                return { success: false, status: 400, message: `${zone?.zoneName} has only ${findCate?.availableQuantity} seats available.` };
-                            }
-                            const subtotal = (findCate?.price * Number(cate?.quantity)) + (findSetting?.convenience_fee * Number(cate?.quantity));
-                            finalTotal += subtotal
-                            // cateArr.push({ id: cate.id, price: findCate?.price, quantity: cate?.quantity, convenience_fee: cate?.quantity * findSetting?.convenience_fee, total: subtotal, isSeasonPass: findCate?.isSeasonPass })
-                            cateArr.push({ id: cate.id, price: findCate?.price, quantity: cate?.quantity, convenience_fee: cate?.quantity * findSetting?.convenience_fee, total: subtotal, isSeasonPass: findCate?.isSeasonPass })
-                            const updatedZone = await Zone.findOneAndUpdate(
-                                {
-                                    _id: body.zoneId,
-                                    eventId: body.eventId,
-
-                                    ticketCategories: {
-                                        $elemMatch: {
-                                            _id: cate.id,
-                                            availableQuantity: {
-                                                $gte: cate?.quantity
-                                            }
-                                        }
-                                    }
-                                },
-                                {
-                                    $inc: {
-                                        "ticketCategories.$.availableQuantity": -cate?.quantity,
-                                        "ticketCategories.$.holdQuantity": cate?.quantity
-                                    }
-                                },
-                                {
-                                    new: true
-                                }
-                            );
-                        }
-                    }
-                } else {
-                    return { success: false, status: 400, message: "Not Bookable", };
+            const quantities = new Map();
+            for (const item of body.category) {
+                const id = String(item.id).toLowerCase();
+                const quantity = Number(item.quantity);
+                if (!Number.isSafeInteger(quantity) || quantity < 1) {
+                    return { success: false, status: 400, message: "Quantity should be greater than zero." };
                 }
+                quantities.set(id, (quantities.get(id) ?? 0) + quantity);
             }
-
-            const zoneQty = cateArr.reduce((final, item) => final + Number(item.quantity), 0);
-            const updateZonr = await Zone.findByIdAndUpdate(
-                body.zoneId,
-                {
-                    $inc: {
-                        "availableSeats": -zoneQty,
-                        "holdQuantity": zoneQty
-                    }
+            const count = [...quantities.values()].reduce((sum, quantity) => sum + quantity, 0);
+            if (!count || count > MAX_TICKETS) {
+                return { success: false, status: 400, message: "Maximum " + MAX_TICKETS + " tickets are allowed per booking" };
+            }
+            const now = new Date();
+            const zoneCategory = [];
+            for (const [id, quantity] of quantities) {
+                const category = zone.ticketCategories.find(row => String(row._id) === id);
+                if (!category?.isActive || !category.isEnabled || !category.bookingStart ||
+                    !(category.bookingStart <= now && now <= category.bookingEnd)) {
+                    return { success: false, status: 400, message: "Not Bookable" };
                 }
-            )
-
-            
-
-            const booking_code = await commonFunc.uniqueNumber("booking");
-            const expiresAt = new Date(Date.now() + 20 * 60 * 1000);
-
-            // calculation
-            const discount = 0;
-            const zoneTotal = cateArr.reduce((final, item) => final + Number(item.total), 0);
-            const zoneConFee = cateArr.reduce((con, item) => con + Number(item.convenience_fee), 0);
-            const tax = (zoneConFee * findSetting?.gst) / 100;
-            const totalAmount = zoneTotal + tax;
-
-            // create booking
-            const razorpayOrder = await razorpay.createOrder({ amount: totalAmount, bookId: booking_code, userId: user._id })
-            const booking = await Booking.create(
-                {
-                    booking_code,
-                    buyer: user._id,
-                    organizer: findEvent?.organizer,
-                    event: findEvent._id,
-                    zone: zone._id,
-                    subtotal: zoneTotal,
-                    discount: discount,
-                    tax: tax,
-                    convenienceFee: zoneConFee,
-                    totalAmount: totalAmount,
-                    expiresAt,
-                    paymentStatus: "initialisation",
-                    bookingStatus: "create",
-                    orderId: razorpayOrder?.id,
-                    bookingSource: body?.bookingSource,
-                    zoneCategory: cateArr,
-                    expiresAt: expiresAt,
-                    eventDate: body.date || null
-                });
-
-            const key = `${booking?._id}:${findEvent._id}:${user._id}`;
-            await redisHelper.set(key, key, 1200) // 20 * 60 = 20 min
-
-
-            return {
-                success: true,
-                status: 201,
-                message: "Booking created successfully.",
-                data: booking,
-            };
-        } catch (error) {
-            console.log("===error===", error);
-            return {
-                success: false,
-
-                status: 500,
-
-                message: "Something went wrong",
-            };
+                if (quantity > category.availableQuantity) {
+                    return { success: false, status: 400, message: zone.zoneName + " has only " + category.availableQuantity + " seats available." };
+                }
+                const fee = Number(settings?.convenience_fee ?? 0) * quantity;
+                zoneCategory.push({ id, price: category.price, quantity, convenience_fee: fee,
+                    total: category.price * quantity + fee, isSeasonPass: category.isSeasonPass });
+            }
+            const subtotal = zoneCategory.reduce((total, item) => total + item.total, 0);
+            const convenienceFee = zoneCategory.reduce((total, item) => total + item.convenience_fee, 0);
+            const tax = convenienceFee * Number(settings?.gst ?? 0) / 100;
+            const amount = Math.round((subtotal + tax) * 100);
+            const result = await checkout.startOrder({
+                booking_code: await commonFunc.uniqueNumber("booking"), buyer: user._id, organizer: event.organizer, event: event._id,
+                zone: zone._id, subtotal, discount: 0, tax, convenienceFee, totalAmount: amount / 100,
+                bookingSource: body.bookingSource, zoneCategory, eventDate: body.date || null,
+            }, { channel: "mobile", amount });
+            if (!result.success) return { ...result, status: result.status === 409 ? 400 : result.status };
+            const { checkout: internal, ...data } = result.booking;
+            return { success: true, status: 201, message: result.message, data };
+        } catch {
+            return { success: false, status: 500, message: "Something went wrong" };
         }
     },
 
